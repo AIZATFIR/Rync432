@@ -127,6 +127,7 @@ export class UIManager {
       homeRecentList: document.getElementById('homeRecentList'),
       homeDiscoveryGrid: document.getElementById('homeDiscoveryGrid'),
       homeDiscoveryStatus: document.getElementById('homeDiscoveryStatus'),
+      homeDiscoveryHeading: document.getElementById('homeDiscoveryHeading'),
       homeDiscoveryFilters: [...(document.querySelectorAll?.('[data-home-genre]') || [])],
       homeDiscoveryEyebrow: document.getElementById('homeDiscoveryEyebrow'),
       homeChartGrid: document.getElementById('homeChartGrid'),
