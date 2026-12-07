@@ -2,22 +2,23 @@ import { readdirSync, existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { build as buildWebComponents } from 'esbuild';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const publicRoot = path.join(projectRoot, 'public');
 const sourceRoots = ['api', 'server', 'public/js', 'scripts'];
 
-const webAwesomeBuild = spawnSync(process.execPath, [
-  path.join(projectRoot, 'node_modules/esbuild/bin/esbuild'),
-  path.join(projectRoot, 'scripts/webawesome-entry.js'),
-  '--bundle', '--minify', '--legal-comments=none', '--format=esm',
-  '--outdir=public/vendor/webawesome', '--entry-names=webawesome',
-  '--asset-names=assets/[name]-[hash]', '--loader:.woff2=file', '--loader:.woff=file', '--loader:.ttf=file'
-], { cwd: projectRoot, encoding: 'utf8' });
-if (webAwesomeBuild.status !== 0) {
-  process.stderr.write(webAwesomeBuild.stderr || webAwesomeBuild.stdout);
-  process.exit(webAwesomeBuild.status || 1);
-}
+await buildWebComponents({
+  entryPoints: [path.join(projectRoot, 'scripts/webawesome-entry.js')],
+  bundle: true,
+  minify: true,
+  legalComments: 'none',
+  format: 'esm',
+  outdir: path.join(publicRoot, 'vendor/webawesome'),
+  entryNames: 'webawesome',
+  assetNames: 'assets/[name]-[hash]',
+  loader: { '.woff2': 'file', '.woff': 'file', '.ttf': 'file' }
+});
 
 function collectJavaScript(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
