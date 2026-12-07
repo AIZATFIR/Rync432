@@ -369,7 +369,7 @@ export class UIManager {
         if (this.elements.homeDiscoveryHeading) this.elements.homeDiscoveryHeading.textContent = 'Lagi ramai';
         if (this.elements.homeDiscoveryEyebrow) this.elements.homeDiscoveryEyebrow.textContent = 'TREN MUSIK · INDONESIA';
         if (this.elements.homeDiscoveryStatus) this.elements.homeDiscoveryStatus.textContent = `${this.homeChartResults.length} video musik dari YouTube Charts · Indonesia`;
-        this.renderHomeDiscovery(this.homeChartResults, 'chart');
+        this.renderHomeDiscovery(this.homeChartResults, 'personalized');
         return;
       }
       if (this.elements.homeDiscoveryHeading) this.elements.homeDiscoveryHeading.textContent = genre === 'for-you' ? 'Untuk kamu' : `Pilihan ${button.textContent.trim()}`;
@@ -2677,14 +2677,15 @@ export class UIManager {
     if (!grid) return;
     grid.replaceChildren();
     const selected = this.homeSelectedGenre || 'for-you';
+    const effectiveGenre = selected === 'trending' ? 'for-you' : selected;
     const genreMatchers = {
       pop: /\b(pop|populer|pop music)\b/i, 'k-pop': /\b(k-?pop|korean|blackpink|bts|illit|aespa|newjeans|twice)\b/i,
       rnb: /\b(r&b|rnb|soul|rhythm and blues)\b/i, indie: /\b(indie|independent|alternative)\b/i,
       rock: /\b(rock|metal|punk|guitar)\b/i
     };
-    const filtered = selected === 'for-you' || selected === 'trending'
+    const filtered = effectiveGenre === 'for-you'
       ? results
-      : results.filter(track => genreMatchers[selected]?.test(`${track.name} ${track.artist}`));
+      : results.filter(track => genreMatchers[effectiveGenre]?.test(`${track.name} ${track.artist}`));
     const ranked = [...filtered];
     if (shelf === 'personalized') {
       const signalsPromise = Promise.all([this.localLibrary.getFavorites(), this.localLibrary.getRecentHistory(20)]);
