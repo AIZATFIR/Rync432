@@ -46,16 +46,15 @@ describe('Rync page structure', () => {
     const html = readFileSync(htmlPath, 'utf8');
     const dashboard = html.slice(html.indexOf('id="homeDashboard"'), html.indexOf('id="roomHeroSection"'));
     expect(dashboard).toContain('id="homeDashboardSearchBtn"');
-    expect(dashboard).toContain('id="homeDashboardRoomBtn"');
+    expect(dashboard).toContain('id="homeChartGrid"');
     expect(dashboard).toContain('id="homeRecentList"');
     expect(dashboard).toContain('id="homeOpenLibraryBtn"');
   });
 
-  it('keeps Home welcome compact so music discovery remains the main event', () => {
+  it('keeps Home focused on music content instead of a large welcome panel', () => {
     const cssPath = fileURLToPath(new URL('../public/css/style.css', import.meta.url));
     const css = readFileSync(cssPath, 'utf8');
-    expect(css).toContain('min-height: 220px; align-content: center; justify-items: start; gap: 12px; padding: clamp(22px, 3vw, 34px);');
-    expect(css).toContain('font-size: clamp(2rem, 4vw, 3rem);');
+    expect(css).toContain('.home-shelf-track {');
   });
 
   it('puts YouTube discovery on Home for new users without playback history', () => {
@@ -65,13 +64,37 @@ describe('Rync page structure', () => {
 
     expect(dashboard).toContain('id="homeDiscoveryGrid"');
     expect(dashboard).toContain('id="homeDiscoveryStatus"');
-    expect(dashboard).toContain('id="homeDiscoveryRefreshBtn"');
-    expect(dashboard.match(/data-home-query=/g)).toHaveLength(8);
-    expect(dashboard).toContain('data-home-query="for-you"');
-    expect(dashboard).toContain('data-home-query="rock hits official music video"');
+    expect(dashboard).toContain('id="homeChartRefreshBtn"');
+    expect(dashboard).toContain('data-home-genre="for-you"');
+    expect(dashboard).toContain('data-home-genre="rock"');
+    expect(dashboard).toContain('id="homeChartGrid"');
   });
 
-  it('personalizes the Home query from favorites and recent listening', async () => {
+  it('gives Home a separate official chart shelf and a personalized shelf', () => {
+    const htmlPath = fileURLToPath(new URL('../public/index.html', import.meta.url));
+    const html = readFileSync(htmlPath, 'utf8');
+    const dashboard = html.slice(html.indexOf('id="homeDashboard"'), html.indexOf('id="roomHeroSection"'));
+
+    expect(dashboard).toContain('id="homeChartGrid"');
+    expect(dashboard).toContain('id="homeChartStatus"');
+    expect(dashboard).toContain('id="homeDiscoveryGrid"');
+    expect(dashboard).toContain('YouTube Charts');
+  });
+
+  it('removes demo tracks and sample URLs from the music search screen', () => {
+    const htmlPath = fileURLToPath(new URL('../public/index.html', import.meta.url));
+    const html = readFileSync(htmlPath, 'utf8');
+    const search = html.slice(html.indexOf('id="searchSection"'), html.indexOf('id="roomHeroSection"'));
+
+    expect(search).not.toContain('ytSampleSynth');
+    expect(search).not.toContain('ytSampleLofi');
+    expect(search).not.toContain('sampleUrlWav');
+    expect(search).not.toContain('SoundHelix');
+    expect(search).toContain('id="ytSearchResults"');
+    expect(search).toContain('id="ytUrlInput"');
+  });
+
+  it('loads Home chart and ranks the personalized shelf from favorites and history', async () => {
     const element = () => ({
       children: [], className: '', textContent: '', disabled: false,
       classList: { add() {} },
@@ -82,24 +105,35 @@ describe('Rync page structure', () => {
     });
     vi.stubGlobal('document', { createElement: () => element() });
     const ui = new UIManager({});
-    ui.elements = {
-      homeDiscoveryGrid: element(),
-      homeDiscoveryStatus: element(),
-      homeDiscoveryRefreshBtn: element()
-    };
+    ui.elements = { homeDiscoveryGrid: element(), homeDiscoveryStatus: element(), homeDiscoveryEyebrow: element(), homeChartGrid: element(), homeChartStatus: element() };
     ui.localLibrary.getFavorites = vi.fn().mockResolvedValue([
       { name: 'Magnetic', artist: 'ILLIT' }
     ]);
     ui.localLibrary.getRecentHistory = vi.fn().mockResolvedValue([
       { name: 'Magnetic', artist: 'ILLIT' }
     ]);
-    ui.fetchYoutubeSearch = vi.fn().mockResolvedValue([]);
+    const chart = [
+      { id: 'yt_abcdefghijk', sourceId: 'abcdefghijk', name: 'Another Song', artist: 'Other Artist' },
+      { id: 'yt_lmnopqrstuv', sourceId: 'lmnopqrstuv', name: 'Magnetic', artist: 'ILLIT' }
+    ];
+    ui.fetchHomeChart = vi.fn().mockResolvedValue(chart);
+    ui.renderHomeDiscovery = UIManager.prototype.renderHomeDiscovery.bind(ui);
+    ui.renderHomeDiscoveryCards = vi.fn();
 
-    await ui.loadHomeDiscovery();
+    await ui.loadHomeChart();
+    await Promise.resolve();
 
-    expect(ui.fetchYoutubeSearch).toHaveBeenCalledWith(
-      'songs similar to Magnetic by ILLIT', expect.any(AbortSignal), { refresh: false }
-    );
+    expect(ui.fetchHomeChart).toHaveBeenCalledWith(expect.objectContaining({ refresh: false }));
+    expect(ui.renderHomeDiscoveryCards).toHaveBeenLastCalledWith([chart[1], chart[0]], ui.elements.homeDiscoveryGrid);
+    expect(ui.elements.homeDiscoveryStatus.textContent).toContain('Berdasarkan musikmu');
+  });
+
+  it('does not send a shared fallback search for a new guest with no taste signals', async () => {
+    const ui = new UIManager({});
+    ui.localLibrary.getFavorites = vi.fn().mockResolvedValue([]);
+    ui.localLibrary.getRecentHistory = vi.fn().mockResolvedValue([]);
+
+    await expect(ui.getHomeDiscoveryQuery()).resolves.toBeNull();
   });
 
   it('explains the server key requirement without sending users to Search', async () => {
@@ -114,19 +148,30 @@ describe('Rync page structure', () => {
     vi.stubGlobal('document', { createElement: tagName => ({ ...element(), tagName: tagName.toUpperCase() }) });
     const ui = new UIManager({});
     ui.elements = {
-      homeDiscoveryGrid: element(),
-      homeDiscoveryStatus: element(),
-      homeDiscoveryRefreshBtn: element()
+      homeDiscoveryGrid: element(), homeDiscoveryStatus: element(), homeDiscoveryEyebrow: element(),
+      homeChartGrid: element(), homeChartStatus: element()
     };
-    ui.fetchYoutubeSearch = vi.fn().mockRejectedValue(Object.assign(new Error('missing key'), {
+    ui.fetchHomeChart = vi.fn().mockRejectedValue(Object.assign(new Error('missing key'), {
       code: 'PROVIDER_NOT_CONFIGURED', retryable: false
     }));
 
-    await ui.loadHomeDiscovery();
+    await ui.loadHomeChart();
 
-    expect(ui.elements.homeDiscoveryStatus.textContent).toContain('YOUTUBE_DATA_API_KEY');
-    expect(ui.elements.homeDiscoveryStatus.textContent).toContain('environment server');
-    expect(ui.elements.homeDiscoveryStatus.children).toHaveLength(0);
+    expect(ui.elements.homeChartStatus.textContent).toContain('YOUTUBE_DATA_API_KEY');
+    expect(ui.elements.homeChartStatus.children).toHaveLength(1);
+  });
+
+  it('uses the official chart endpoint for Home and labels it separately', async () => {
+    const ui = new UIManager({});
+    ui.elements = { homeChartGrid: { replaceChildren() {}, setAttribute() {} }, homeChartStatus: { textContent: '' } };
+    ui.fetchHomeChart = vi.fn().mockResolvedValue([{ id: 'yt_abcdefghijk', name: 'Track', artist: 'Artist' }]);
+    ui.renderHomeDiscovery = vi.fn();
+
+    await ui.loadHomeChart();
+
+    expect(ui.fetchHomeChart).toHaveBeenCalledWith(expect.objectContaining({ refresh: false }));
+    expect(ui.renderHomeDiscovery).toHaveBeenCalledWith([{ id: 'yt_abcdefghijk', name: 'Track', artist: 'Artist' }], 'chart');
+    expect(ui.elements.homeChartStatus.textContent).toContain('YouTube Charts');
   });
 
   it('keeps file upload in Room tools and out of Search source tabs', () => {
@@ -159,7 +204,7 @@ describe('Rync page structure', () => {
     expect(css).toMatch(/\.primary-nav-item\.active\s*\{[^}]*color:\s*var\(--text-base\)/);
     expect(css).toMatch(/\.home-discovery-filter\s*\{[^}]*min-height:\s*44px/);
     expect(css).toMatch(/\.home-discovery-add\s*\{[^}]*min-height:\s*44px/);
-    expect(css).toMatch(/@media \(min-width: 761px\) and \(max-width: 1050px\)[\s\S]*?\.home-discovery-grid\s*\{[^}]*repeat\(3, minmax\(0, 1fr\)\)/);
+    expect(css).toMatch(/@media \(min-width: 761px\) and \(max-width: 1050px\)[\s\S]*?\.home-discovery-grid:not\(\.home-shelf-track\)\s*\{[^}]*repeat\(3, minmax\(0, 1fr\)\)/);
   });
 
   it('keeps Search as a standalone view outside the player and room containers', () => {

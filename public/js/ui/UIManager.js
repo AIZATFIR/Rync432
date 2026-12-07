@@ -84,7 +84,8 @@ export class UIManager {
     this.homeDiscoveryController = null;
     this.homeDiscoverySequence = 0;
     this.homeDiscoveryLoaded = false;
-    this.homeDiscoveryQuery = '';
+    this.homeChartResults = [];
+    this.homeSelectedGenre = 'for-you';
     this.youtubeSearchDebounce = null;
     this.youtubeSearchSequence = 0;
     this.youtubeSearchCache = new Map();
@@ -122,14 +123,15 @@ export class UIManager {
       homeEmptyState: document.getElementById('homeEmptyState'),
       homeFindMusicBtn: document.getElementById('homeFindMusicBtn'),
       homeDashboardSearchBtn: document.getElementById('homeDashboardSearchBtn'),
-      homeDashboardRoomBtn: document.getElementById('homeDashboardRoomBtn'),
       homeOpenLibraryBtn: document.getElementById('homeOpenLibraryBtn'),
       homeRecentList: document.getElementById('homeRecentList'),
       homeDiscoveryGrid: document.getElementById('homeDiscoveryGrid'),
       homeDiscoveryStatus: document.getElementById('homeDiscoveryStatus'),
-      homeDiscoveryHeading: document.getElementById('homeDiscoveryHeading'),
-      homeDiscoveryRefreshBtn: document.getElementById('homeDiscoveryRefreshBtn'),
-      homeDiscoveryFilters: [...(document.querySelectorAll?.('[data-home-query]') || [])],
+      homeDiscoveryFilters: [...(document.querySelectorAll?.('[data-home-genre]') || [])],
+      homeDiscoveryEyebrow: document.getElementById('homeDiscoveryEyebrow'),
+      homeChartGrid: document.getElementById('homeChartGrid'),
+      homeChartStatus: document.getElementById('homeChartStatus'),
+      homeChartRefreshBtn: document.getElementById('homeChartRefreshBtn'),
       miniPlayerBar: document.getElementById('miniPlayerBar'),
       miniPlayerOpenBtn: document.getElementById('miniPlayerOpenBtn'),
       nowPlayingCloseBtn: document.getElementById('nowPlayingCloseBtn'),
@@ -240,9 +242,6 @@ export class UIManager {
       directUrlInput: document.getElementById('directUrlInput'),
       fetchDirectUrlBtn: document.getElementById('fetchDirectUrlBtn'),
       directUrlFeedback: document.getElementById('directUrlFeedback'),
-      sampleUrlWav: document.getElementById('sampleUrlWav'),
-      sampleUrlHelix: document.getElementById('sampleUrlHelix'),
-      sampleUrlSynth: document.getElementById('sampleUrlSynth'),
 
       // Multi-Device Readiness Barrier
       roomReadinessIndicator: document.getElementById('roomReadinessIndicator'),
@@ -263,9 +262,6 @@ export class UIManager {
       fetchYtAudioBtn: document.getElementById('fetchYtAudioBtn'),
       ytSearchResults: document.getElementById('ytSearchResults'),
       ytSearchRecents: document.getElementById('ytSearchRecents'),
-      ytSampleSynth: document.getElementById('ytSampleSynth'),
-      ytSampleLofi: document.getElementById('ytSampleLofi'),
-      ytSampleRock: document.getElementById('ytSampleRock'),
 
       // Spatial Channel Selector (This Device)
       spatialStereo: document.getElementById('spatialStereo'),
@@ -309,7 +305,7 @@ export class UIManager {
     this.setView('home');
     this.renderQueue(this.soloQueue);
     this.refreshLibrary();
-    this.loadHomeDiscovery();
+    this.loadHomeChart();
     this.startPlaybackTicker();
 
     this.app.audioEngine.onPlaybackStarted = () => {
@@ -359,19 +355,17 @@ export class UIManager {
 
     elements.homeFindMusicBtn?.addEventListener('click', () => this.setView('search'));
     elements.homeDashboardSearchBtn?.addEventListener('click', () => this.setView('search'));
-    elements.homeDashboardRoomBtn?.addEventListener('click', () => this.setView('room'));
     elements.homeOpenLibraryBtn?.addEventListener('click', () => this.setView('library'));
-    elements.homeDiscoveryRefreshBtn?.addEventListener('click', () => this.loadHomeDiscovery(this.homeDiscoveryQuery, { refresh: true }));
+    elements.homeChartRefreshBtn?.addEventListener('click', () => this.loadHomeChart({ refresh: true }));
     elements.homeDiscoveryFilters?.forEach(button => button.addEventListener('click', () => {
-      const query = button.dataset.homeQuery;
+      const genre = button.dataset.homeGenre;
       elements.homeDiscoveryFilters.forEach(filter => {
         const active = filter === button;
         filter.classList.toggle('active', active);
         filter.setAttribute('aria-pressed', String(active));
       });
-      const title = button.textContent.trim();
-      if (this.elements.homeDiscoveryHeading) this.elements.homeDiscoveryHeading.textContent = title;
-      this.loadHomeDiscovery(query === 'for-you' ? '' : query);
+      this.homeSelectedGenre = genre || 'for-you';
+      this.renderHomeDiscovery(this.homeChartResults, 'personalized');
     }));
     elements.listenTogetherBtn?.addEventListener('click', () => this.setView('room'));
     elements.miniPlayerOpenBtn?.addEventListener('click', () => this.openNowPlaying());
@@ -786,35 +780,6 @@ export class UIManager {
       });
     }
 
-    if (elements.sampleUrlWav) {
-      elements.sampleUrlWav.addEventListener('click', () => {
-        handleDirectUrlIngest('/test_music_sample.wav');
-      });
-    }
-
-    if (elements.sampleUrlHelix) {
-      elements.sampleUrlHelix.addEventListener('click', () => {
-        handleDirectUrlIngest('https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3');
-      });
-    }
-
-    if (elements.sampleUrlSynth) {
-      elements.sampleUrlSynth.addEventListener('click', () => {
-        app.audioEngine.ensureContext();
-        if (!app.socketClient.roomId) app.socketClient.createRoom(this.getDeviceName());
-        const synthTrack = {
-          id: 'demo_cyber_synth',
-          name: 'Neon Cyber Synth',
-          artist: 'Rync Synth Lab',
-          duration: 20,
-          isSynthetic: true
-        };
-        app.audioEngine.generateSyntheticTrack();
-        this.updateTrackUI(synthTrack.name, synthTrack.duration);
-        app.socketClient.addToQueue(synthTrack);
-      });
-    }
-
     // 5. Genuine Live YouTube Search & Stream
     const handleYtSearchOrStream = async (queryOrUrl, refresh = false) => {
       if (!queryOrUrl) {
@@ -907,26 +872,6 @@ export class UIManager {
       });
     }
     this.renderYoutubeSearchRecents();
-
-    // Quick Sample Chips
-    if (elements.ytSampleSynth) {
-      elements.ytSampleSynth.addEventListener('click', () => {
-        if (elements.ytUrlInput) elements.ytUrlInput.value = 'Synthwave 80s';
-        elements.fetchYtAudioBtn.click();
-      });
-    }
-    if (elements.ytSampleLofi) {
-      elements.ytSampleLofi.addEventListener('click', () => {
-        if (elements.ytUrlInput) elements.ytUrlInput.value = 'Lofi Hip Hop Chill';
-        elements.fetchYtAudioBtn.click();
-      });
-    }
-    if (elements.ytSampleRock) {
-      elements.ytSampleRock.addEventListener('click', () => {
-        if (elements.ytUrlInput) elements.ytUrlInput.value = 'Acoustic Guitar Fingerstyle';
-        elements.fetchYtAudioBtn.click();
-      });
-    }
 
     // 6. Spatial Channel Selector (This Device)
     if (elements.spatialStereo) elements.spatialStereo.addEventListener('click', () => this.selectSpatialChannel('stereo'));
@@ -2633,55 +2578,83 @@ export class UIManager {
     (favorites || []).slice(0, 12).forEach((track, index) => addSignal(track, 3 / (index + 1)));
     (recent || []).slice(0, 12).forEach((track, index) => addSignal(track, 2 / (index + 1)));
     const favorite = [...artists.entries()].sort((a, b) => b[1].score - a[1].score)[0];
-    return favorite
-      ? `songs similar to ${favorite[1].title} by ${favorite[0]}`
-      : 'lagu populer Indonesia official music video';
+    return favorite ? `songs similar to ${favorite[1].title} by ${favorite[0]}` : null;
   }
 
-  async loadHomeDiscovery(query = '', { refresh = false } = {}) {
-    if (!this.elements.homeDiscoveryGrid || !this.elements.homeDiscoveryStatus) return [];
+  async fetchHomeChart({ refresh = false, signal } = {}) {
+    this.homeChartCache ||= new Map();
+    const cacheKey = 'ID';
+    const cached = this.homeChartCache.get(cacheKey);
+    if (!refresh && cached && Date.now() - cached.storedAt < 30 * 60 * 1000) return [...cached.results];
+    let timedOut = false;
+    const requestController = new AbortController();
+    const abortFromCaller = () => requestController.abort();
+    if (signal?.aborted) requestController.abort();
+    else signal?.addEventListener('abort', abortFromCaller, { once: true });
+    const timeout = setTimeout(() => { timedOut = true; requestController.abort(); }, 8_000);
+    try {
+      const response = await fetch('/api/yt-chart?region=ID', { signal: requestController.signal, headers: { Accept: 'application/json' } });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const error = new Error(payload.error || 'Chart request failed');
+        error.code = payload.error;
+        error.retryable = payload.retryable;
+        throw error;
+      }
+      const results = (payload.results || []).map(track => ({
+        id: `yt_${track.id}`, sourceId: track.id, name: track.title, artist: track.channel,
+        duration: track.duration, durationText: track.durationText, thumbnail: track.thumbnail,
+        sourceUrl: track.url, sourceType: MusicSourceType.YOUTUBE, apiDataFetchedAt: track.apiDataFetchedAt
+      }));
+      this.homeChartCache.set(cacheKey, { results, storedAt: Date.now() });
+      return [...results];
+    } catch (error) {
+      if (timedOut) { error.code = 'PROVIDER_TIMEOUT'; error.retryable = true; }
+      if (cached?.results?.length) { error.staleResults = [...cached.results]; }
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+      signal?.removeEventListener('abort', abortFromCaller);
+    }
+  }
+
+  async loadHomeChart({ refresh = false } = {}) {
+    const { homeChartGrid: grid, homeChartStatus: status, homeChartRefreshBtn: refreshButton } = this.elements;
+    if (!grid || !status) return [];
     this.homeDiscoveryController?.abort();
     const controller = new AbortController();
     this.homeDiscoveryController = controller;
     const requestId = ++this.homeDiscoverySequence;
-    const { homeDiscoveryGrid: grid, homeDiscoveryStatus: status, homeDiscoveryRefreshBtn: refreshButton } = this.elements;
     grid.replaceChildren();
     grid.setAttribute('aria-busy', 'true');
     status.className = 'home-discovery-status';
-    status.textContent = 'Mencari pilihan lagu…';
+    status.textContent = 'Memuat chart Indonesia…';
     if (refreshButton) refreshButton.disabled = true;
-
     try {
-      if (!query) query = await this.getHomeDiscoveryQuery().catch(() => 'lagu populer Indonesia official music video');
+      const results = await this.fetchHomeChart({ refresh, signal: controller.signal });
       if (requestId !== this.homeDiscoverySequence) return [];
-      this.homeDiscoveryQuery = query;
-      const results = await this.fetchYoutubeSearch(query, controller.signal, { refresh });
-      if (requestId !== this.homeDiscoverySequence) return [];
-      this.homeDiscoveryLoaded = true;
-      if (!results.length) {
-        status.textContent = 'Belum ada hasil untuk pilihan ini. Coba suasana lain.';
-        return [];
-      }
-      this.renderHomeDiscovery(results);
-      status.textContent = this.lastYoutubeSearchCacheState === 'network' ? 'Pilihan dari YouTube' : 'Pilihan tersimpan';
+      this.homeChartResults = results;
+      this.homeDiscoveryController = null;
+      this.renderHomeDiscovery(results, 'chart');
+      this.renderHomeDiscovery(results, 'personalized');
+      status.textContent = results.length ? `${results.length} video musik dari YouTube Charts · Indonesia` : 'Chart musik belum tersedia.';
       return results;
     } catch (error) {
       if (error.name === 'AbortError' || requestId !== this.homeDiscoverySequence) return [];
-      const messages = {
-        PROVIDER_NOT_CONFIGURED: 'Katalog musik belum tersambung. Admin: tambahkan YOUTUBE_DATA_API_KEY ke environment server, lalu restart Rync. Key tidak perlu dimasukkan di browser.',
-        RATE_LIMITED: 'Kuota YouTube habis sementara. Coba lagi nanti.',
-        PROVIDER_TIMEOUT: 'Pencarian terlalu lama. Coba lagi.',
-        PROVIDER_UNAVAILABLE: 'YouTube sedang tidak tersedia. Coba lagi nanti.'
-      };
-      status.textContent = messages[error.code] || 'Pilihan lagu gagal dimuat. Periksa koneksi lalu coba lagi.';
+      status.textContent = error.code === 'PROVIDER_NOT_CONFIGURED'
+        ? 'Chart belum tersambung. Admin perlu mengatur YOUTUBE_DATA_API_KEY di environment server.'
+        : 'Chart musik gagal dimuat. Periksa koneksi atau coba lagi.';
       status.classList.add('error');
-      if (error.code !== 'PROVIDER_NOT_CONFIGURED') {
-        const retry = document.createElement('button');
-        retry.type = 'button';
-        retry.textContent = 'Coba lagi';
-        retry.addEventListener('click', () => this.loadHomeDiscovery(query, { refresh: true }));
-        status.appendChild(retry);
+      if (error.staleResults?.length) {
+        this.homeChartResults = error.staleResults;
+        this.renderHomeDiscovery(error.staleResults, 'chart');
+        this.renderHomeDiscovery(error.staleResults, 'personalized');
+        status.textContent = `Koneksi gagal · menampilkan ${error.staleResults.length} video musik tersimpan`;
       }
+      const retry = document.createElement('button');
+      retry.type = 'button'; retry.textContent = 'Coba lagi';
+      retry.addEventListener('click', () => this.loadHomeChart({ refresh: true }));
+      status.appendChild(retry);
       return [];
     } finally {
       if (requestId === this.homeDiscoverySequence) {
@@ -2691,11 +2664,47 @@ export class UIManager {
     }
   }
 
-  renderHomeDiscovery(results = []) {
-    const grid = this.elements.homeDiscoveryGrid;
+  renderHomeDiscovery(results = [], shelf = 'personalized') {
+    const grid = shelf === 'chart' ? this.elements.homeChartGrid : this.elements.homeDiscoveryGrid;
     if (!grid) return;
     grid.replaceChildren();
-    results.slice(0, 10).forEach(track => {
+    const selected = this.homeSelectedGenre || 'for-you';
+    const genreMatchers = {
+      pop: /\b(pop|populer|pop music)\b/i, 'k-pop': /\b(k-?pop|korean|blackpink|bts|illit|aespa|newjeans|twice)\b/i,
+      rnb: /\b(r&b|rnb|soul|rhythm and blues)\b/i, indie: /\b(indie|independent|alternative)\b/i,
+      rock: /\b(rock|metal|punk|guitar)\b/i
+    };
+    const filtered = selected === 'for-you' ? results : results.filter(track => genreMatchers[selected]?.test(`${track.name} ${track.artist}`));
+    const ranked = [...filtered];
+    if (shelf === 'personalized') {
+      const signalsPromise = Promise.all([this.localLibrary.getFavorites(), this.localLibrary.getRecentHistory(20)]);
+      signalsPromise.then(([favorites, recent]) => {
+        const artists = new Map();
+        [...(favorites || []).map(track => [track, 3]), ...(recent || []).map(track => [track, 1])].forEach(([track, weight]) => {
+          const artist = String(track?.artist || '').toLocaleLowerCase();
+          if (artist) artists.set(artist, (artists.get(artist) || 0) + weight);
+        });
+        const score = track => artists.get(String(track.artist || '').toLocaleLowerCase()) || 0;
+        const personalized = [...filtered].sort((a, b) => score(b) - score(a));
+        if (this.homeChartResults.length) {
+          grid.replaceChildren();
+          this.renderHomeDiscoveryCards(personalized.slice(0, 18), grid);
+          if (this.elements.homeDiscoveryEyebrow) this.elements.homeDiscoveryEyebrow.textContent = artists.size ? 'DIURUTKAN DARI FAVORIT & RIWAYAT DENGARMU' : 'PILIHAN MUSIK DARI YOUTUBE CHARTS';
+          if (this.elements.homeDiscoveryStatus) this.elements.homeDiscoveryStatus.textContent = artists.size ? 'Berdasarkan musikmu, dari chart musik Indonesia' : 'Pilihan populer untuk mulai menemukan musik';
+          if (this.elements.homeDiscoveryStatus && !personalized.length) this.elements.homeDiscoveryStatus.textContent = `Belum ada lagu ${selected.toUpperCase()} di chart saat ini.`;
+        }
+      }).catch(() => {});
+    }
+    if (shelf === 'personalized') {
+      this.renderHomeDiscoveryCards(ranked.slice(0, 18), grid);
+      if (this.elements.homeDiscoveryStatus && !ranked.length) this.elements.homeDiscoveryStatus.textContent = `Belum ada lagu ${selected.toUpperCase()} di chart saat ini.`;
+      return;
+    }
+    this.renderHomeDiscoveryCards(ranked.slice(0, 18), grid);
+  }
+
+  renderHomeDiscoveryCards(results, grid) {
+    results.forEach(track => {
       const videoId = track.sourceId || track.id?.replace(/^yt_/, '');
       if (!/^[A-Za-z0-9_-]{11}$/.test(videoId || '')) return;
       const title = track.name || track.title || 'YouTube video';
