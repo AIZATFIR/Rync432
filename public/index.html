@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="id" class="wa-dark" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -14,6 +14,8 @@
   <meta name="apple-mobile-web-app-title" content="Rync432">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/vendor/webawesome/webawesome.css">
+  <link rel="stylesheet" href="/css/webawesome-rync.css">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><circle cx=%2250%22 cy=%2250%22 r=%2245%22 fill=%22%23055989%22/></svg>">
   
 </head>
@@ -85,6 +87,7 @@
           </svg>
           <span id="listenTogetherLabel">Dengar bareng</span>
         </button>
+        <wa-tooltip for="listenTogetherBtn" placement="bottom">Mulai atau masuk sesi dengar bareng</wa-tooltip>
         <div class="status-pill" id="connectionStatusPill" role="status" aria-live="polite" aria-label="Status: Online">
           <div class="status-dot connected" id="connectionDot"></div>
           <span id="connectionStatus">Online</span>
@@ -570,7 +573,7 @@
   </div>
 
   <!-- Profile & Audio Settings Modal -->
-  <div class="modal-overlay" id="authModal">
+  <wa-dialog id="authModal" class="profile-settings-dialog" label="Settings & Profile" without-header light-dismiss>
     <div class="modal-content" style="max-width: 420px;">
       <button class="modal-close-btn" id="modalCloseBtn">&times;</button>
       
@@ -682,7 +685,7 @@
       </details>
 
     </div>
-  </div>
+  </wa-dialog>
 
   <section class="privacy-gate" id="privacyGate" role="dialog" aria-modal="true" aria-labelledby="privacyGateTitle" hidden>
     <div class="privacy-gate-panel">

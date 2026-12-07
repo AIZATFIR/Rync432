@@ -7,6 +7,18 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 const publicRoot = path.join(projectRoot, 'public');
 const sourceRoots = ['api', 'server', 'public/js', 'scripts'];
 
+const webAwesomeBuild = spawnSync(process.execPath, [
+  path.join(projectRoot, 'node_modules/esbuild/bin/esbuild'),
+  path.join(projectRoot, 'scripts/webawesome-entry.js'),
+  '--bundle', '--minify', '--legal-comments=none', '--format=esm',
+  '--outdir=public/vendor/webawesome', '--entry-names=webawesome',
+  '--asset-names=assets/[name]-[hash]', '--loader:.woff2=file', '--loader:.woff=file', '--loader:.ttf=file'
+], { cwd: projectRoot, encoding: 'utf8' });
+if (webAwesomeBuild.status !== 0) {
+  process.stderr.write(webAwesomeBuild.stderr || webAwesomeBuild.stdout);
+  process.exit(webAwesomeBuild.status || 1);
+}
+
 function collectJavaScript(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
     const entryPath = path.join(directory, entry.name);

@@ -340,7 +340,6 @@ export class UIManager {
 
   bindEvents() {
     const { elements, app } = this;
-    this.bindQueueMenuDismissal();
 
     if (elements.themeToggle) {
       elements.themeToggle.checked = this.loadTheme() === 'light';
@@ -451,19 +450,13 @@ export class UIManager {
     // 1. Settings & Auth Modal
     if (elements.userAuthBtn) {
       elements.userAuthBtn.addEventListener('click', () => {
-        if (elements.authModal) elements.authModal.classList.add('active');
+        if (elements.authModal) elements.authModal.open = true;
       });
     }
 
     if (elements.modalCloseBtn) {
       elements.modalCloseBtn.addEventListener('click', () => {
-        if (elements.authModal) elements.authModal.classList.remove('active');
-      });
-    }
-
-    if (elements.authModal) {
-      elements.authModal.addEventListener('click', (e) => {
-        if (e.target === elements.authModal) elements.authModal.classList.remove('active');
+        if (elements.authModal) elements.authModal.open = false;
       });
     }
 
@@ -473,7 +466,7 @@ export class UIManager {
           const user = await firebaseAuth.signInWithGoogle();
           this.currentUser = user;
           this.renderUserState();
-          elements.authModal.classList.remove('active');
+          elements.authModal.open = false;
         } catch (err) {
           alert(err.message || 'Gagal login Google.');
         }
@@ -1111,7 +1104,10 @@ export class UIManager {
 
   applyTheme(theme) {
     const normalizedTheme = theme === 'light' ? 'light' : 'dark';
-    globalThis.document?.documentElement?.setAttribute('data-theme', normalizedTheme);
+    const root = globalThis.document?.documentElement;
+    root?.setAttribute('data-theme', normalizedTheme);
+    root?.classList?.toggle('wa-light', normalizedTheme === 'light');
+    root?.classList?.toggle('wa-dark', normalizedTheme === 'dark');
     if (globalThis.document?.documentElement) globalThis.document.documentElement.style.colorScheme = normalizedTheme;
   }
 
@@ -1713,17 +1709,6 @@ export class UIManager {
     return true;
   }
 
-  bindQueueMenuDismissal() {
-    if (this.queueMenuDismissHandler || typeof document === 'undefined') return;
-    this.queueMenuDismissHandler = () => {
-      document.querySelectorAll('.queue-dropdown-menu.active').forEach(dropdown => {
-        dropdown.classList.remove('active');
-        dropdown.previousElementSibling?.setAttribute('aria-expanded', 'false');
-      });
-    };
-    document.addEventListener('click', this.queueMenuDismissHandler);
-  }
-
   renderQueue(queue = []) {
     this.cachedQueue = queue;
     if (!this.app.socketClient?.roomId) this.soloQueue = queue;
@@ -1786,15 +1771,15 @@ export class UIManager {
         </div>
         
         <div class="queue-item-actions">
-          <button type="button" class="queue-menu-btn" title="Menu Opsi Lagu" aria-label="Opsi ${escapeHtml(item.name || 'lagu')}" aria-haspopup="true" aria-expanded="false">⋮</button>
-          <div class="queue-dropdown-menu">
-            <button type="button" class="queue-dropdown-item q-action-play">Putar Sekarang</button>
-            <button type="button" class="queue-dropdown-item q-action-playnext">Putar Berikutnya</button>
-            <button type="button" class="queue-dropdown-item q-action-move-up" aria-label="Pindah ${escapeHtml(item.name || 'lagu')} ke atas">Pindah ke atas</button>
-            <button type="button" class="queue-dropdown-item q-action-move-down" aria-label="Pindah ${escapeHtml(item.name || 'lagu')} ke bawah">Pindah ke bawah</button>
-            <button type="button" class="queue-dropdown-item q-action-download">Unduh Audio</button>
-            <button type="button" class="queue-dropdown-item danger q-action-delete">Hapus</button>
-          </div>
+          <wa-dropdown class="queue-dropdown-menu" placement="bottom-end">
+          <wa-button type="button" slot="trigger" appearance="plain" class="queue-menu-btn" title="Menu Opsi Lagu" aria-label="Opsi ${escapeHtml(item.name || 'lagu')}" aria-haspopup="menu" aria-expanded="false">⋮</wa-button>
+            <wa-dropdown-item class="queue-dropdown-item q-action-play">Putar Sekarang</wa-dropdown-item>
+            <wa-dropdown-item class="queue-dropdown-item q-action-playnext">Putar Berikutnya</wa-dropdown-item>
+            <wa-dropdown-item class="queue-dropdown-item q-action-move-up" aria-label="Pindah ${escapeHtml(item.name || 'lagu')} ke atas">Pindah ke atas</wa-dropdown-item>
+            <wa-dropdown-item class="queue-dropdown-item q-action-move-down" aria-label="Pindah ${escapeHtml(item.name || 'lagu')} ke bawah">Pindah ke bawah</wa-dropdown-item>
+            <wa-dropdown-item class="queue-dropdown-item q-action-download">Unduh Audio</wa-dropdown-item>
+            <wa-dropdown-item variant="danger" class="queue-dropdown-item q-action-delete">Hapus</wa-dropdown-item>
+          </wa-dropdown>
         </div>
       `;
       const position = div.querySelector('.queue-item-position');
@@ -1809,14 +1794,10 @@ export class UIManager {
       const dropdown = div.querySelector('.queue-dropdown-menu');
 
       if (menuBtn && dropdown) {
-        menuBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          document.querySelectorAll('.queue-dropdown-menu.active').forEach(d => {
-            if (d !== dropdown) d.classList.remove('active');
-          });
-          const isOpen = !dropdown.classList.contains('active');
-          dropdown.classList.toggle('active', isOpen);
-          menuBtn.setAttribute('aria-expanded', String(isOpen));
+        dropdown.addEventListener('wa-show', () => menuBtn.setAttribute('aria-expanded', 'true'));
+        dropdown.addEventListener('wa-hide', () => menuBtn.setAttribute('aria-expanded', 'false'));
+        dropdown.addEventListener('wa-select', event => {
+          event.detail.item.dispatchEvent(new Event('rync-select'));
         });
       }
 
@@ -1825,27 +1806,27 @@ export class UIManager {
       const canReorder = !isInRoom || !!this.app.socketClient?.isHost;
       if (moveUpButton) {
         moveUpButton.disabled = !canReorder || index === 0;
-        moveUpButton.addEventListener('click', event => {
+        moveUpButton.addEventListener('rync-select', event => {
           event.stopPropagation();
-          dropdown.classList.remove('active');
+          dropdown.open = false;
           menuBtn?.setAttribute('aria-expanded', 'false');
           this.moveQueueItemById(queueItemKey(item), -1);
         });
       }
       if (moveDownButton) {
         moveDownButton.disabled = !canReorder || index === queue.length - 1;
-        moveDownButton.addEventListener('click', event => {
+        moveDownButton.addEventListener('rync-select', event => {
           event.stopPropagation();
-          dropdown.classList.remove('active');
+          dropdown.open = false;
           menuBtn?.setAttribute('aria-expanded', 'false');
           this.moveQueueItemById(queueItemKey(item), 1);
         });
       }
 
       // 1. Play Now Action (Load track ready for Play)
-      div.querySelector('.q-action-play')?.addEventListener('click', (e) => {
+      div.querySelector('.q-action-play')?.addEventListener('rync-select', (e) => {
         e.stopPropagation();
-        dropdown.classList.remove('active');
+        dropdown.open = false;
         if (!this.app.socketClient.roomId) {
           this.playLibraryTrack(item);
           return;
@@ -1862,9 +1843,9 @@ export class UIManager {
       });
 
       // 2. Play Next Action
-      div.querySelector('.q-action-playnext')?.addEventListener('click', (e) => {
+      div.querySelector('.q-action-playnext')?.addEventListener('rync-select', (e) => {
         e.stopPropagation();
-        dropdown.classList.remove('active');
+        dropdown.open = false;
         if (!this.app.socketClient.roomId) {
           this.addToSoloQueue(item);
           const queue = this.soloQueue.filter(entry => queueItemKey(entry) !== queueItemKey(item));
@@ -1883,9 +1864,9 @@ export class UIManager {
       });
 
       // 3. Download Audio File Action
-      div.querySelector('.q-action-download')?.addEventListener('click', (e) => {
+      div.querySelector('.q-action-download')?.addEventListener('rync-select', (e) => {
         e.stopPropagation();
-        dropdown.classList.remove('active');
+        dropdown.open = false;
         if (item.audioUrl) {
           const a = document.createElement('a');
           a.href = item.audioUrl;
@@ -1910,9 +1891,9 @@ export class UIManager {
       });
 
       // 4. Delete Action
-      div.querySelector('.q-action-delete')?.addEventListener('click', (e) => {
+      div.querySelector('.q-action-delete')?.addEventListener('rync-select', (e) => {
         e.stopPropagation();
-        dropdown.classList.remove('active');
+        dropdown.open = false;
         if (!this.app.socketClient.roomId) {
           this.soloQueue = this.soloQueue.filter(entry => queueItemKey(entry) !== queueItemKey(item));
           try { localStorage.setItem('rync_solo_queue', JSON.stringify(this.soloQueue)); } catch (error) {}

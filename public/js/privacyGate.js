@@ -1,3 +1,4 @@
+import '../vendor/webawesome/webawesome.js';
 import { hasCurrentPrivacyConsent, savePrivacyConsent } from './privacy/consent.js';
 
 const publicHome = document.getElementById('publicHome');
@@ -60,7 +61,7 @@ async function startRync() {
 
   if (requestedMode === 'login') {
     const authModal = app?.uiManager?.elements?.authModal;
-    authModal?.classList.add('active');
+    if (authModal) authModal.open = true;
     authModal?.querySelector('button, [href], input')?.focus();
   }
 }

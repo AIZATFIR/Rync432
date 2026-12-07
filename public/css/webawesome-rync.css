@@ -1,0 +1,53 @@
+:root {
+  --wa-color-brand-50: #055989;
+  --wa-color-brand-60: #064b73;
+  --wa-color-brand-40: #0b6b9f;
+  --wa-focus-ring: 0 0 0 3px color-mix(in srgb, #9eb1cd 45%, transparent);
+}
+.profile-settings-dialog {
+  --width: min(420px, calc(100vw - 24px));
+  --backdrop-filter: blur(6px);
+  --show-duration: 180ms;
+  --hide-duration: 140ms;
+}
+
+.profile-settings-dialog::part(dialog) {
+  max-height: min(90dvh, 900px);
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  box-shadow: none;
+}
+
+.profile-settings-dialog::part(body) { padding: 0; }
+.profile-settings-dialog .modal-content { max-height: min(90dvh, 900px); }
+
+.queue-dropdown-menu {
+  --wa-color-surface-raised: var(--spotify-mid-surface);
+  --wa-color-text-normal: var(--text-base);
+}
+
+.queue-menu-btn::part(base) {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  color: var(--text-silver);
+  font-size: 1.1rem;
+}
+
+.queue-menu-btn:hover::part(base) { color: var(--text-base); }
+
+.queue-dropdown-menu .queue-dropdown-item {
+  border-radius: 0;
+  font: 500 .75rem var(--font-spotify);
+}
+
+wa-tooltip::part(tooltip) {
+  border: 1px solid var(--border-gray);
+  border-radius: 8px;
+  background: var(--spotify-mid-surface);
+  color: var(--text-base);
+  font: 500 .75rem var(--font-spotify);
+}

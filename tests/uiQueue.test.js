@@ -14,6 +14,20 @@ afterEach(() => {
 });
 
 describe('Rync page structure', () => {
+  it('loads local Web Awesome components for the account dialog and controls', () => {
+    const htmlPath = fileURLToPath(new URL('../public/index.html', import.meta.url));
+    const html = readFileSync(htmlPath, 'utf8');
+    const uiPath = fileURLToPath(new URL('../public/js/ui/UIManager.js', import.meta.url));
+    const gatePath = fileURLToPath(new URL('../public/js/privacyGate.js', import.meta.url));
+
+    expect(html).toContain('<wa-dialog');
+    expect(html).toContain('<wa-tooltip');
+    expect(readFileSync(gatePath, 'utf8')).toContain('../vendor/webawesome/webawesome.js');
+    const ui = readFileSync(uiPath, 'utf8');
+    expect(ui).toContain('<wa-dropdown');
+    expect(ui).toContain('<wa-button');
+  });
+
   it('uses unique HTML ids so settings controls bind to their own elements', () => {
     const htmlPath = fileURLToPath(new URL('../public/index.html', import.meta.url));
     const html = readFileSync(htmlPath, 'utf8');
@@ -583,26 +597,14 @@ describe('YouTube search queue UI', () => {
     expect(ui.commitQueueReorder).not.toHaveBeenCalled();
   });
 
-  it('binds one outside-click handler for queue menus and clears expanded state', () => {
-    const expanded = [];
-    const dropdown = {
-      classList: { remove: vi.fn() },
-      previousElementSibling: { setAttribute: (...args) => expanded.push(args) }
-    };
-    const documentStub = {
-      addEventListener: vi.fn((name, handler) => { documentStub.handler = handler; }),
-      querySelectorAll: vi.fn(() => [dropdown])
-    };
-    vi.stubGlobal('document', documentStub);
-    const ui = new UIManager({});
+  it('uses Web Awesome open and close events for queue menu state', () => {
+    const uiPath = fileURLToPath(new URL('../public/js/ui/UIManager.js', import.meta.url));
+    const source = readFileSync(uiPath, 'utf8');
 
-    ui.bindQueueMenuDismissal();
-    ui.bindQueueMenuDismissal();
-    documentStub.handler();
-
-    expect(documentStub.addEventListener).toHaveBeenCalledOnce();
-    expect(dropdown.classList.remove).toHaveBeenCalledWith('active');
-    expect(expanded).toEqual([['aria-expanded', 'false']]);
+    expect(source).toContain("dropdown.addEventListener('wa-show'");
+    expect(source).toContain("dropdown.addEventListener('wa-hide'");
+    expect(source).toContain("menuBtn.setAttribute('aria-expanded', 'false')");
+    expect(source).toContain('dropdown.open = false');
   });
 
   it('leaves queue order intact for an invalid drag destination', () => {
