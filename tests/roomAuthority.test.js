@@ -19,6 +19,24 @@ async function callRoom(action, body) {
 }
 
 describe('room authority', () => {
+  it('rejects YouTube embeds as room audio before changing playback state', async () => {
+    const roomId = createTestRoomId();
+    const created = await callRoom('create', { roomId, peerId: 'host-peer', deviceName: 'Host' });
+    const rejected = await callRoom('play', {
+      roomId,
+      peerId: 'host-peer',
+      hostToken: created.body.hostToken,
+      targetServerTime: Date.now() + 1200,
+      track: { id: 'yt_dQw4w9WgXcQ', sourceType: 'youtube', sourceId: 'dQw4w9WgXcQ' }
+    });
+    const snapshot = await callRoom('poll', { roomId, peerId: 'host-peer' });
+
+    expect(rejected.statusCode).toBe(422);
+    expect(rejected.body.error).toBe('UNSUPPORTED_ROOM_AUDIO_SOURCE');
+    expect(snapshot.body.state).not.toBe('PLAYING');
+    expect(snapshot.body.track).toBeUndefined();
+  });
+
   it('converges two room members after concurrent queue additions and rejects stale queue writes', async () => {
     const roomId = createTestRoomId();
     const created = await callRoom('create', { roomId, peerId: 'host-peer', deviceName: 'Host' });
@@ -53,7 +71,7 @@ describe('room authority', () => {
     const roomId = createTestRoomId();
     const created = await callRoom('create', { roomId, peerId: 'host-peer', deviceName: 'Host' });
     await callRoom('join', { roomId, peerId: 'guest-peer', deviceName: 'Guest' });
-    const track = { id: 'song-a', name: 'Song A', sourceType: 'youtube', sourceId: 'dQw4w9WgXcQ' };
+    const track = { id: 'song-a', name: 'Song A', sourceType: 'direct-url', audioUrl: 'https://cdn.example/song-a.mp3' };
     const forgedPlay = await callRoom('play', {
       roomId, peerId: 'host-peer', hostToken: 'invalid-token', targetServerTime: Date.now() + 800, track
     });
@@ -1053,6 +1071,23 @@ describe('room authority', () => {
 
     expect(result.body.track.id).toBe('current');
     expect(result.body.state).toBe('PLAYING');
+  });
+
+  it('uses a bounded host-proposed target time for prepared next-track starts', async () => {
+    const roomId = createTestRoomId();
+    const created = await callRoom('create', { roomId, peerId: 'host-peer', deviceName: 'Host' });
+    await callRoom('add_queue', { roomId, peerId: 'host-peer', items: [
+      { id: 'current', name: 'Current' }, { id: 'next', name: 'Next' }
+    ] });
+    await callRoom('track', { roomId, peerId: 'host-peer', hostToken: created.body.hostToken, track: { id: 'current', name: 'Current' } });
+    const targetServerTime = Date.now() + 2_000;
+
+    const result = await callRoom('next_track', {
+      roomId, peerId: 'host-peer', hostToken: created.body.hostToken,
+      preparedTrackId: 'next', targetServerTime
+    });
+
+    expect(result.body.targetServerTime).toBe(targetServerTime);
   });
 
   it('stops at queue end when repeat is off', async () => {

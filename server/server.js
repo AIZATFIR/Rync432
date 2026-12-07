@@ -16,7 +16,7 @@ import healthHandler from '../api/health.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+const PUBLIC_DIR = path.join(__dirname, '..', 'dist');
 const PORT = process.env.PORT || 3000;
 
 const roomManager = new RoomManager();

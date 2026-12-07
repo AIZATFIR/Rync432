@@ -50,7 +50,7 @@ export class Visualizer {
       : null;
     const color = (name, fallback) => rootStyle?.getPropertyValue(name).trim() || fallback;
     const rockBlue = color('--rync-rock-blue', '#9eb1cd');
-    const accent = color('--rync-accent', '#055989');
+    const accent = color('--rync-accent', '#d8d8d8');
     const visualizerEdge = color('--visualizer-edge', '#101318');
 
     // 1. Center subtle baseline

@@ -306,7 +306,6 @@ export class UIManager {
     this.setView('home');
     this.renderQueue(this.soloQueue);
     this.refreshLibrary();
-    this.loadHomeChart();
     this.startPlaybackTicker();
 
     this.app.audioEngine.onPlaybackStarted = () => {
@@ -1167,8 +1166,6 @@ export class UIManager {
       return [...cached.results];
     }
 
-    Promise.resolve(this.app?.youtubePlayer?.preload?.()).catch(() => {});
-
     const controller = new AbortController();
     let timedOut = false;
     const abortFromCaller = () => controller.abort();
@@ -1275,7 +1272,6 @@ export class UIManager {
   renderSearchResults(results, { query = '', cached = false, stale = false } = {}) {
     const list = this.elements.ytSearchResults;
     if (!list) return;
-    this.app?.youtubePlayer?.preload?.()?.catch(() => {});
     list.innerHTML = '';
     const resultHeader = document.createElement('div');
     resultHeader.className = 'yt-search-result-header';
@@ -1326,68 +1322,18 @@ export class UIManager {
       thumbnail.onerror = () => {
         if (videoId) thumbnail.src = `https://img.youtube.com/vi/${videoId}/mqdefault.jpg`;
       };
-      const queueButton = document.createElement('button');
-      queueButton.type = 'button';
-      queueButton.className = 'btn-spotify btn-spotify-primary add-yt-queue-btn';
-      queueButton.textContent = '+ Queue';
-      const queueItemId = createQueueItemId();
-      const playButton = document.createElement('button');
-      playButton.type = 'button';
-      playButton.className = 'btn-spotify btn-spotify-dark play-yt-result-btn';
-      playButton.textContent = 'Putar';
-      playButton.setAttribute('aria-label', `Putar ${itemTitle}`);
+      const openSource = document.createElement('a');
+      openSource.className = 'btn-spotify btn-spotify-dark open-yt-source-btn';
+      openSource.textContent = 'Open on YouTube';
+      openSource.href = itemUrl;
+      openSource.target = '_blank';
+      openSource.rel = 'noopener noreferrer';
       const actions = document.createElement('div');
       actions.className = 'yt-result-actions';
-      actions.appendChild(playButton);
-      actions.appendChild(queueButton);
+      actions.appendChild(openSource);
       card.appendChild(thumbnail);
       card.appendChild(info);
       card.appendChild(actions);
-
-      const queueBtn = card.querySelector('.add-yt-queue-btn');
-      if (queueBtn) {
-        queueBtn.addEventListener('click', async (e) => {
-          e.stopPropagation();
-          if (queueBtn.disabled) return;
-          queueBtn.disabled = true;
-          queueBtn.textContent = 'Menambahkan…';
-          const markQueueFailure = () => {
-            queueBtn.disabled = false;
-            queueBtn.textContent = 'Coba lagi';
-            queueBtn.style.backgroundColor = '';
-            queueBtn.style.color = '';
-            this.showUrlFeedback('Lagu gagal ditambahkan ke antrean. Coba lagi.', 'error');
-          };
-          try {
-            const addedItem = await this.addYoutubeTrackToQueue(itemUrl, itemTitle, itemArtist, item.duration, thumbSrc, queueItemId, item.apiDataFetchedAt);
-            queueBtn.textContent = '✓ Ditambah';
-            queueBtn.style.backgroundColor = 'var(--rync-accent)';
-            queueBtn.style.color = '#000';
-            const waitForAck = this.app?.socketClient?.cloudMesh?.waitForQueueItemAcknowledgement;
-            if (waitForAck && this.app.socketClient.roomId) {
-              Promise.resolve(waitForAck.call(this.app.socketClient.cloudMesh, addedItem.queueItemId))
-                .then(synced => { if (!synced) markQueueFailure(); })
-                .catch(markQueueFailure);
-            }
-          } catch (error) {
-            markQueueFailure();
-          }
-        });
-      }
-
-      playButton.addEventListener('click', async event => {
-        event.stopPropagation();
-        playButton.disabled = true;
-        playButton.textContent = 'Memuat…';
-        try {
-          await this.streamAudioFromUrl(itemUrl, itemTitle, itemArtist, item.duration, thumbSrc, item.apiDataFetchedAt);
-        } catch (error) {
-          this.showUrlFeedback('Video gagal dimuat. Coba lagi atau buka sumber YouTube.', 'error');
-        } finally {
-          playButton.disabled = false;
-          playButton.textContent = 'Putar';
-        }
-      });
 
       list.appendChild(card);
     });
@@ -1623,6 +1569,32 @@ export class UIManager {
     }, 8000);
   }
 
+  async removeQueueItemWithUndo(queueId) {
+    const socketClient = this.app.socketClient;
+    const inRoom = Boolean(socketClient?.roomId);
+    if (inRoom && !socketClient.isHost) return false;
+    const queue = inRoom ? this.cachedQueue : this.soloQueue;
+    const index = queue.findIndex(item => queueItemKey(item) === queueId);
+    if (index < 0) return false;
+    const entry = { item: queue[index], index };
+    if (inRoom) {
+      const removed = await socketClient.removeFromQueue(queueId);
+      if (removed === false) return false;
+    } else {
+      this.soloQueue = queue.filter((_, itemIndex) => itemIndex !== index);
+      try { localStorage.setItem('rync_solo_queue', JSON.stringify(this.soloQueue)); } catch (error) {}
+      this.renderQueue(this.soloQueue);
+    }
+    clearTimeout(this.pendingQueueUndoTimer);
+    this.pendingQueueUndo = [...(this.pendingQueueUndo || []), entry];
+    if (this.elements.queueUndoBar) this.elements.queueUndoBar.hidden = false;
+    this.pendingQueueUndoTimer = setTimeout(() => {
+      this.pendingQueueUndo = null;
+      if (this.elements.queueUndoBar) this.elements.queueUndoBar.hidden = true;
+    }, 8000);
+    return true;
+  }
+
   async restoreQueueUndo() {
     if (!this.pendingQueueUndo) return;
     const removed = this.pendingQueueUndo;
@@ -1645,11 +1617,12 @@ export class UIManager {
   commitQueueReorder(queue) {
     this.renderQueue(queue);
     if (this.app.socketClient.roomId) {
-      this.app.socketClient.reorderQueue(queue);
-      return;
+      this.lastQueueReorderPromise = Promise.resolve(this.app.socketClient.reorderQueue(queue)).then(Boolean).catch(() => false);
+      return this.lastQueueReorderPromise;
     }
     this.soloQueue = queue;
     try { localStorage.setItem('rync_solo_queue', JSON.stringify(queue)); } catch (error) {}
+    return true;
   }
 
   moveQueueItemById(trackId, direction) {
@@ -1663,9 +1636,16 @@ export class UIManager {
     return true;
   }
 
+  async moveQueueItemByIdWithAck(trackId, direction) {
+    if (!this.moveQueueItemById(trackId, direction)) return false;
+    if (this.app.socketClient?.roomId) return await (this.lastQueueReorderPromise || false);
+    return true;
+  }
+
   renderQueue(queue = []) {
     this.cachedQueue = queue;
     if (!this.app.socketClient?.roomId) this.soloQueue = queue;
+    this.app?.notifyStateChange?.('player');
     const container = this.elements.queueListContainer;
     if (!container) return;
 
@@ -2046,16 +2026,19 @@ export class UIManager {
   }
 
   async handleAudioFiles(files) {
-    if (!files || files.length === 0) return;
+    if (!files || files.length === 0) return [];
     const app = this.app;
     await app.audioEngine.ensureContext();
     const inRoom = Boolean(app.socketClient.roomId);
 
     const fileList = Array.from(files);
+    const results = [];
     const totalFiles = fileList.length;
     for (let i = 0; i < totalFiles; i++) {
       const file = fileList[i];
       const itemId = `local_${globalThis.crypto?.randomUUID?.() || Math.random().toString(36).slice(2, 12)}`;
+      let savedLocally = false;
+      let step = 'save';
       this.setTrackLoading(`Membaca (${i + 1}/${totalFiles}) ${file.name}...`);
 
       try {
@@ -2079,22 +2062,39 @@ export class UIManager {
         };
         const saved = await this.localLibrary.saveLocalAudio(queueItem, arrayBuffer);
         if (!saved) throw new Error('Penyimpanan lokal tidak tersedia untuk file ini');
+        savedLocally = true;
 
         if (app.socketClient.cloudMesh) {
           app.socketClient.cloudMesh.localAudioBufferCache.set(itemId, arrayBuffer);
           app.socketClient.cloudMesh.localAudioBufferCache.set(file.name, arrayBuffer);
         }
 
-        this.addToSoloQueue(queueItem);
         if (inRoom) {
-          if (!app.socketClient.isHost) throw new Error('Host room perlu menambahkan file lokal yang ingin dibagikan.');
-          await this.uploadLocalTrackToRoom(queueItem, arrayBuffer);
-        } else await this.playLibraryTrack(queueItem);
+          if (app.socketClient.isHost) {
+            step = 'share';
+            await this.uploadLocalTrackToRoom(queueItem, arrayBuffer);
+            results.push({ file: file.name, success: true, saved: true, scope: 'room' });
+          } else {
+            results.push({ file: file.name, success: true, saved: true, scope: 'device-only' });
+          }
+        } else {
+          this.addToSoloQueue(queueItem);
+          step = 'play';
+          await this.playLibraryTrack(queueItem);
+          results.push({ file: file.name, success: true, saved: true, scope: 'device' });
+        }
         this.clearTrackLoading();
       } catch (err) {
         console.error('Audio load error for', file.name, err);
         this.clearTrackLoading();
         this.showUrlFeedback(err.message || `File ${file.name} gagal dimuat.`, 'error');
+        results.push({
+          file: file.name,
+          success: false,
+          saved: savedLocally,
+          ...(savedLocally ? { scope: inRoom && app.socketClient.isHost ? 'room' : 'device', step } : {}),
+          error: err?.message || `File ${file.name} gagal dimuat.`
+        });
       }
     }
 
@@ -2104,6 +2104,7 @@ export class UIManager {
     if (app.audioEngine.currentTrackName && app.audioEngine.audioBuffer) {
       this.updateTrackUI(app.audioEngine.currentTrackName, app.audioEngine.currentTrackDuration);
     }
+    return results;
   }
 
   async uploadLocalTrackToRoom(track, arrayBuffer) {
@@ -2208,6 +2209,7 @@ export class UIManager {
       thumbnail: thumbnail || sourceTrack.thumbnail || ''
     };
     this.currentTrack = currentTrack;
+    this.app?.notifyStateChange?.('player');
     this.syncHomeEmptyState();
     this.updateMiniPlayer();
     if (currentTrack.sourceType === 'youtube') {
@@ -2239,6 +2241,7 @@ export class UIManager {
     // Save playback to recent history if meaningful track
     if (title && title !== 'Pilih trek lagu' && this.localLibrary) {
       this.localLibrary.addHistory(currentTrack)
+        .then(() => this.app?.notifyStateChange?.('library'))
         .then(() => this.localLibrary.getRecentHistory(20))
         .then(recent => this.renderLibraryTracks(this.elements.homeRecentList, recent.slice(0, 6), 'Belum ada riwayat. Cari musik untuk mulai mendengarkan.'))
         .catch(() => {});
@@ -2828,6 +2831,19 @@ export class UIManager {
     playlists.forEach(playlist => {
       const row = document.createElement('article');
       row.className = 'playlist-row';
+      const cover = document.createElement('div');
+      cover.className = 'playlist-cover';
+      const covers = (playlist.tracks || []).map(track => track.thumbnail || (track.sourceId ? `https://i.ytimg.com/vi/${track.sourceId}/hqdefault.jpg` : '')).filter(Boolean).slice(0, 4);
+      if (covers.length) covers.forEach(src => {
+        const image = document.createElement('img');
+        image.src = src; image.alt = ''; image.loading = 'lazy';
+        cover.appendChild(image);
+      });
+      else {
+        const emptyCover = document.createElement('span');
+        emptyCover.className = 'playlist-cover-empty'; emptyCover.setAttribute('aria-hidden', 'true'); emptyCover.textContent = '♫';
+        cover.appendChild(emptyCover);
+      }
       const title = document.createElement('strong');
       title.textContent = playlist.name;
       const count = document.createElement('span');
@@ -2881,7 +2897,7 @@ export class UIManager {
         await this.localLibrary.deletePlaylist(playlist.id);
         this.refreshLibrary();
       });
-      row.append(title, count, playAll, shuffleAll, addCurrent, rename, remove);
+      row.append(cover, title, count, playAll, shuffleAll, addCurrent, rename, remove);
       this.renderLibraryTracks(row, playlist.tracks || [], 'Playlist ini kosong.', playlist.id);
       container.append(row);
     });
@@ -2959,12 +2975,28 @@ export class UIManager {
     tracks.forEach((track, index) => {
       const row = document.createElement('div');
       row.className = 'library-track-row';
+      const artwork = document.createElement('div');
+      artwork.className = 'library-track-art-wrap';
+      const artworkUrl = track.thumbnail || (track.sourceId && /^[A-Za-z0-9_-]{11}$/.test(track.sourceId) ? `https://i.ytimg.com/vi/${track.sourceId}/hqdefault.jpg` : '');
+      if (artworkUrl) {
+        const image = document.createElement('img');
+        image.className = 'library-track-art'; image.src = artworkUrl; image.alt = ''; image.loading = 'lazy';
+        image.onerror = () => { image.remove(); };
+        artwork.appendChild(image);
+      } else {
+        artwork.classList.add('library-track-art-empty');
+        artwork.setAttribute('aria-hidden', 'true');
+        artwork.textContent = '♫';
+      }
       const play = document.createElement('button');
       play.type = 'button';
       play.className = 'library-track-play';
-      play.textContent = `${track.name || 'Untitled'}${track.artist ? ` · ${track.artist}` : ''}`;
+      play.textContent = track.name || 'Untitled';
+      const artist = document.createElement('span');
+      artist.className = 'library-row-meta';
+      artist.textContent = track.artist || (track.sourceType === 'local-file' ? 'Audio lokal' : 'YouTube');
       play.addEventListener('click', () => this.playLibraryTrack(track));
-      row.append(play);
+      row.append(artwork, play, artist);
       const like = document.createElement('button');
       like.type = 'button';
       like.className = 'library-action';
@@ -3182,6 +3214,10 @@ export class UIManager {
         return false;
       }
     }
+    if (next && !await mesh.prepareTrackForRoom(next)) {
+      this.showUrlFeedback('Audio belum siap di perangkat host. Coba Next lagi.', 'error');
+      return false;
+    }
     return room.nextTrack(automatic, queueItemKey(next) || null);
   }
 
@@ -3346,6 +3382,7 @@ export class UIManager {
       this.elements.miniPlayerPlayBtn.setAttribute('aria-label', isPlaying ? 'Jeda' : 'Putar');
       this.elements.miniPlayerPlayBtn.setAttribute('aria-pressed', String(isPlaying));
     }
+    this.app?.notifyStateChange?.('player');
   }
 
   setPlaybackOptions({ repeatMode = this.repeatMode, shuffle = this.shuffle } = {}) {

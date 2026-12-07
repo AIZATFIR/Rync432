@@ -14,6 +14,66 @@ afterEach(() => {
 });
 
 describe('Rync page structure', () => {
+  it('returns per-file upload outcomes so the active interface can report partial failures', async () => {
+    const ui = new UIManager({
+      socketClient: { roomId: null, cloudMesh: { localAudioBufferCache: new Map() } },
+      audioEngine: { ensureContext: vi.fn().mockResolvedValue(undefined), decodeAudioDataSafe: vi.fn().mockResolvedValue({ duration: 1 }) }
+    });
+    ui.localLibrary.saveLocalAudio = vi.fn().mockResolvedValue(true);
+    ui.addToSoloQueue = vi.fn();
+    ui.playLibraryTrack = vi.fn(async track => {
+      if (track.name === 'bad.wav') throw new Error('Storage full');
+    });
+    ui.setTrackLoading = vi.fn();
+    ui.clearTrackLoading = vi.fn();
+    ui.showUrlFeedback = vi.fn();
+    ui.updateTrackUI = vi.fn();
+    const files = ['good.wav', 'bad.wav'].map(name => ({ name, arrayBuffer: vi.fn().mockResolvedValue(new ArrayBuffer(4)) }));
+
+    await expect(ui.handleAudioFiles(files)).resolves.toEqual([
+      { file: 'good.wav', success: true, saved: true, scope: 'device' },
+      { file: 'bad.wav', success: false, saved: true, scope: 'device', step: 'play', error: 'Storage full' }
+    ]);
+  });
+
+  it('keeps a guest upload local without mutating the hidden solo queue while in a room', async () => {
+    const ui = new UIManager({
+      socketClient: { roomId: 'ROOM', isHost: false, cloudMesh: { localAudioBufferCache: new Map() } },
+      audioEngine: { ensureContext: vi.fn().mockResolvedValue(undefined), decodeAudioDataSafe: vi.fn().mockResolvedValue({ duration: 1 }) }
+    });
+    ui.localLibrary.saveLocalAudio = vi.fn().mockResolvedValue(true);
+    ui.addToSoloQueue = vi.fn();
+    ui.playLibraryTrack = vi.fn();
+    ui.setTrackLoading = vi.fn();
+    ui.clearTrackLoading = vi.fn();
+    ui.showUrlFeedback = vi.fn();
+    ui.updateTrackUI = vi.fn();
+
+    await expect(ui.handleAudioFiles([{ name: 'guest.wav', arrayBuffer: async () => new ArrayBuffer(4) }]))
+      .resolves.toEqual([{ file: 'guest.wav', success: true, saved: true, scope: 'device-only' }]);
+    expect(ui.addToSoloQueue).not.toHaveBeenCalled();
+    expect(ui.playLibraryTrack).not.toHaveBeenCalled();
+  });
+
+  it('adds a host upload to the room without also mutating the solo queue', async () => {
+    const ui = new UIManager({
+      socketClient: { roomId: 'ROOM', isHost: true, cloudMesh: { localAudioBufferCache: new Map() } },
+      audioEngine: { ensureContext: vi.fn().mockResolvedValue(undefined), decodeAudioDataSafe: vi.fn().mockResolvedValue({ duration: 1 }) }
+    });
+    ui.localLibrary.saveLocalAudio = vi.fn().mockResolvedValue(true);
+    ui.addToSoloQueue = vi.fn();
+    ui.uploadLocalTrackToRoom = vi.fn().mockResolvedValue(true);
+    ui.setTrackLoading = vi.fn();
+    ui.clearTrackLoading = vi.fn();
+    ui.showUrlFeedback = vi.fn();
+    ui.updateTrackUI = vi.fn();
+
+    await expect(ui.handleAudioFiles([{ name: 'host.wav', arrayBuffer: async () => new ArrayBuffer(4) }]))
+      .resolves.toEqual([{ file: 'host.wav', success: true, saved: true, scope: 'room' }]);
+    expect(ui.addToSoloQueue).not.toHaveBeenCalled();
+    expect(ui.uploadLocalTrackToRoom).toHaveBeenCalledOnce();
+  });
+
   it('loads local Web Awesome components for the account dialog and controls', () => {
     const htmlPath = fileURLToPath(new URL('../public/index.html', import.meta.url));
     const html = readFileSync(htmlPath, 'utf8');
@@ -254,14 +314,16 @@ describe('Rync page structure', () => {
     expect(css).toContain('--surface-raised:');
     expect(css).toContain('--rync-rock-blue: #9eb1cd');
     expect(css).toContain('--rync-venice-blue: #055989');
-    expect(css).toContain('--rync-accent: var(--rync-venice-blue)');
+    expect(css).toContain('--rync-accent: #d8d8d8;');
+    expect(css).toContain('.library-track-art {');
+    expect(css).not.toContain('rgba(30, 215, 96, 0.4)');
     expect(css).not.toContain('--spotify-green');
     expect(css).toMatch(/:root\[data-theme="light"\][\s\S]*?--spotify-black:\s*#ffffff/i);
     expect(css).not.toMatch(/#d8ff45|#1ed760|#607900|#0c132b/i);
     expect(html).not.toMatch(/#d8ff45|#1ed760|#607900/i);
     expect(visualizer).not.toMatch(/#d8ff45|#1ed760|#607900/i);
     expect(visualizer).not.toContain('#a9c63b');
-    expect(visualizer).toContain("color('--rync-accent', '#055989')");
+    expect(visualizer).toContain("color('--rync-accent', '#d8d8d8')");
     expect(uiManager).not.toMatch(/#d8ff45|#1ed760|#607900/i);
     expect(qrGenerator).not.toMatch(/d8ff45|1ed760|607900/i);
     expect(css).toContain('background: var(--surface-card);');
@@ -284,14 +346,14 @@ describe('Rync page structure', () => {
 });
 
 describe('YouTube search startup', () => {
-  it('preloads the official iframe API in parallel with a cache-miss search', async () => {
+  it('does not preload YouTube playback while searching for music', async () => {
     const youtubePlayer = { preload: vi.fn().mockResolvedValue(true) };
     const ui = new UIManager({ youtubePlayer });
     ui.musicSourceManager = { search: vi.fn().mockResolvedValue([]) };
 
     await expect(ui.fetchYoutubeSearch('test query')).resolves.toEqual([]);
 
-    expect(youtubePlayer.preload).toHaveBeenCalledTimes(1);
+    expect(youtubePlayer.preload).not.toHaveBeenCalled();
   });
 });
 
@@ -790,10 +852,11 @@ describe('YouTube search queue UI', () => {
       order.push(['upload', track.id, buffer]);
       room.cloudMesh.localAudioBufferCache.set(track.id, buffer);
     });
+    room.cloudMesh.prepareTrackForRoom = vi.fn(async track => { order.push(['prepare', track.id]); return true; });
 
     await ui.advanceRoomTrack({ automatic: true });
 
-    expect(order).toEqual([['upload', 'local-next', bytes], ['next', true, 'local-next']]);
+    expect(order).toEqual([['upload', 'local-next', bytes], ['prepare', 'local-next'], ['next', true, 'local-next']]);
   });
 
   it('uses the server preview for a shuffled local track and does not skip if that file is missing', async () => {
@@ -1511,6 +1574,18 @@ describe('YouTube search queue UI', () => {
     expect(socketClient.reorderQueue).not.toHaveBeenCalled();
   });
 
+  it('waits for room reorder acknowledgement and reports rejection', async () => {
+    const first = { id: 'first', queueItemId: 'queue-first' };
+    const second = { id: 'second', queueItemId: 'queue-second' };
+    const socketClient = { roomId: 'ROOM', isHost: true, reorderQueue: vi.fn().mockResolvedValue(false) };
+    const ui = new UIManager({ socketClient });
+    ui.cachedQueue = [first, second];
+    ui.renderQueue = queue => { ui.cachedQueue = queue; };
+
+    await expect(ui.moveQueueItemByIdWithAck('queue-second', -1)).resolves.toBe(false);
+    expect(socketClient.reorderQueue).toHaveBeenCalledWith([second, first]);
+  });
+
   it('clears and restores upcoming solo tracks in their original order', async () => {
     const values = {};
     vi.stubGlobal('localStorage', { setItem: (key, value) => { values[key] = value; } });
@@ -1535,6 +1610,45 @@ describe('YouTube search queue UI', () => {
     expect(ui.soloQueue).toEqual([first, current, last]);
     expect(JSON.parse(values.rync_solo_queue)).toEqual([first, current, last]);
     expect(socketClient.clearQueue).toBeUndefined();
+  });
+
+  it('removes one solo queue item and restores it to its exact position', async () => {
+    const values = {};
+    vi.stubGlobal('localStorage', { setItem: (key, value) => { values[key] = value; } });
+    const first = { id: 'first', name: 'First' };
+    const removed = { id: 'removed', name: 'Removed' };
+    const last = { id: 'last', name: 'Last' };
+    const ui = new UIManager({ socketClient: { roomId: null, isHost: false, cloudMesh: {} } });
+    ui.soloQueue = [first, removed, last];
+    ui.cachedQueue = [...ui.soloQueue];
+    ui.renderQueue = queue => { ui.cachedQueue = queue; };
+
+    await ui.removeQueueItemWithUndo('removed');
+
+    expect(ui.soloQueue).toEqual([first, last]);
+    expect(ui.pendingQueueUndo).toEqual([{ item: removed, index: 1 }]);
+    await ui.restoreQueueUndo();
+
+    expect(ui.soloQueue).toEqual([first, removed, last]);
+    expect(JSON.parse(values.rync_solo_queue)).toEqual([first, removed, last]);
+  });
+
+  it('restores a removed room queue item through the revisioned room API', async () => {
+    const removed = { id: 'removed', queueItemId: 'queue-removed', name: 'Removed' };
+    const socketClient = {
+      roomId: 'ROOM', isHost: true, cloudMesh: {},
+      removeFromQueue: vi.fn().mockResolvedValue(true),
+      restoreQueue: vi.fn().mockResolvedValue(true)
+    };
+    const ui = new UIManager({ socketClient });
+    ui.cachedQueue = [removed];
+    ui.renderQueue = queue => { ui.cachedQueue = queue; };
+
+    await ui.removeQueueItemWithUndo('queue-removed');
+    expect(socketClient.removeFromQueue).toHaveBeenCalledWith('queue-removed');
+    await ui.restoreQueueUndo();
+
+    expect(socketClient.restoreQueue).toHaveBeenCalledWith([{ item: removed, index: 0 }]);
   });
 
   it('waits for room track selection before scheduling an already playing solo track', async () => {
@@ -1921,18 +2035,16 @@ describe('YouTube search queue UI', () => {
     }]);
 
     expect(list.children[1].children).toHaveLength(3);
-    expect(list.children[1].children[2].children).toHaveLength(2);
-    expect(list.children[1].children[2].children[0].textContent).toBe('Putar');
-    expect(list.children[1].children[2].children[0].className).toContain('play-yt-result-btn');
-    expect(list.children[1].children[2].children[1].className).toContain('add-yt-queue-btn');
-    expect(list.children[1].children[2].children[1].style.cssText || '').not.toContain('28px');
+    expect(list.children[1].children[2].children).toHaveLength(1);
+    expect(list.children[1].children[2].children[0].textContent).toBe('Open on YouTube');
+    expect(list.children[1].children[2].children[0].href).toBe('https://youtu.be/abcdefghijk');
     expect(list.children[1].children[1].children[0].textContent).toBe('<img src=x onerror=alert(1)>');
     expect(list.children[1].children[1].children[1].textContent).toBe('<svg onload=alert(1)>');
     expect(list.children[1].children[1].children[0]._html).toBeUndefined();
-    expect(ui.app.youtubePlayer.preload).toHaveBeenCalledOnce();
+    expect(ui.app.youtubePlayer.preload).not.toHaveBeenCalled();
   });
 
-  it('reuses the same queue item id after a failed add retry and stays added after acknowledgement', async () => {
+  it('keeps YouTube search results as metadata links instead of queue audio', async () => {
     const makeElement = () => ({
       children: [], className: '', style: {}, textContent: '', disabled: false,
       setAttribute() {}, addEventListener(name, handler) { this[`on${name}`] = handler; },
@@ -1952,26 +2064,18 @@ describe('YouTube search queue UI', () => {
     const ui = new UIManager({});
     const results = makeElement();
     ui.elements = { ytSearchResults: results };
-    ui.addYoutubeTrackToQueue = vi.fn().mockRejectedValueOnce(new Error('ack timeout')).mockResolvedValueOnce(true);
+    ui.addYoutubeTrackToQueue = vi.fn();
 
     ui.renderSearchResults([{
       id: 'yt_abcdefghijk', sourceId: 'abcdefghijk', sourceType: 'youtube',
       sourceUrl: 'https://youtu.be/abcdefghijk', name: 'Song', artist: 'Artist', duration: 180
     }]);
-    const button = results.children[1].children[2].children[1];
-    await button.onclick({ stopPropagation() {} });
-    expect(button.textContent).toBe('Coba lagi');
-    expect(button.disabled).toBe(false);
-    expect(ui.addYoutubeTrackToQueue).toHaveBeenCalledOnce();
-    const firstQueueItemId = ui.addYoutubeTrackToQueue.mock.calls[0][5];
-
-    await button.onclick({ stopPropagation() {} });
-    expect(ui.addYoutubeTrackToQueue.mock.calls[1][5]).toBe(firstQueueItemId);
-    expect(button.textContent).toBe('✓ Ditambah');
-    expect(button.disabled).toBe(true);
+    const sourceLink = results.children[1].children[2].children[0];
+    expect(sourceLink.href).toBe('https://youtu.be/abcdefghijk');
+    expect(ui.addYoutubeTrackToQueue).not.toHaveBeenCalled();
   });
 
-  it('confirms a room queue addition optimistically and restores retry when sync fails', async () => {
+  it('does not submit YouTube metadata as shared room audio', async () => {
     const makeElement = () => ({
       children: [], className: '', style: {}, textContent: '', disabled: false,
       setAttribute() {}, addEventListener(name, handler) { this[`on${name}`] = handler; },
@@ -1988,12 +2092,10 @@ describe('YouTube search queue UI', () => {
       }
     });
     vi.stubGlobal('document', { createElement: makeElement });
-    let rejectAcknowledgement;
-    const acknowledgement = new Promise(resolve => { rejectAcknowledgement = resolve; });
     const socketClient = {
       roomId: 'ROOM',
       addToQueue: vi.fn().mockResolvedValue(true),
-      cloudMesh: { waitForQueueItemAcknowledgement: vi.fn(() => acknowledgement) }
+      cloudMesh: { waitForQueueItemAcknowledgement: vi.fn() }
     };
     const ui = new UIManager({ socketClient, youtubePlayer: { preload: vi.fn().mockResolvedValue(true) } });
     ui.elements = { ytSearchResults: makeElement() };
@@ -2002,22 +2104,9 @@ describe('YouTube search queue UI', () => {
       id: 'yt_abcdefghijk', sourceId: 'abcdefghijk', sourceType: 'youtube',
       sourceUrl: 'https://youtu.be/abcdefghijk', name: 'Song', artist: 'Artist', duration: 180
     }]);
-    const button = ui.elements.ytSearchResults.children[1].children[2].children[1];
-
-    const click = button.onclick({ stopPropagation() {} });
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(button.textContent).toBe('✓ Ditambah');
-    expect(button.disabled).toBe(true);
-
-    rejectAcknowledgement(false);
-    await click;
-    await Promise.resolve();
-    expect(button.textContent).toBe('Coba lagi');
-    expect(button.disabled).toBe(false);
-    expect(button.style.backgroundColor).toBe('');
-    expect(button.style.color).toBe('');
-    expect(ui.showUrlFeedback).toHaveBeenCalledWith('Lagu gagal ditambahkan ke antrean. Coba lagi.', 'error');
+    expect(ui.elements.ytSearchResults.children[1].children[2].children[0].href).toBe('https://youtu.be/abcdefghijk');
+    expect(socketClient.addToQueue).not.toHaveBeenCalled();
+    expect(socketClient.cloudMesh.waitForQueueItemAcknowledgement).not.toHaveBeenCalled();
   });
 
   it('renders an actionable retry that reuses the failed search query', () => {

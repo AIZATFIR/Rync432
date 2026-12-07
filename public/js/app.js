@@ -1,9 +1,7 @@
 import { AudioEngine } from './audio/AudioEngine.js';
+import { decodeRoomAudio } from './audio/roomAudioReadiness.js';
 import { SocketClient } from './network/SocketClient.js';
 import { UIManager } from './ui/UIManager.js';
-import { Visualizer } from './ui/Visualizer.js';
-import { YouTubeEmbedPlayer } from './music/YouTubeEmbedPlayer.js';
-import { getYouTubePlaybackError } from './privacy/youtubePlaybackErrors.js';
 
 function youtubeVideoId(track) {
   if (!track || track.sourceType !== 'youtube') return null;
@@ -34,14 +32,23 @@ export function updateRoomUrl(roomId) {
   return true;
 }
 
-class App {
+export class App {
   constructor() {
     this.socketClient = null;
     this.audioEngine = null;
     this.uiManager = null;
-    this.visualizer = null;
     this.youtubePlayer = null;
     this.wakeLock = null;
+    this.stateListeners = new Set();
+  }
+
+  subscribe(listener) {
+    this.stateListeners.add(listener);
+    return () => this.stateListeners.delete(listener);
+  }
+
+  notifyStateChange(change = 'player') {
+    for (const listener of this.stateListeners) listener(change);
   }
 
   init() {
@@ -49,23 +56,6 @@ class App {
     this.audioEngine = new AudioEngine(this.socketClient.clockSync);
     this.uiManager = new UIManager(this);
     this.uiManager.init();
-    this.youtubePlayer = new YouTubeEmbedPlayer('youtubePlayerContainer', {
-      clockSync: this.socketClient.clockSync,
-      onStateChange: (state, player) => this.handleYouTubePlayerState(state, player),
-      onError: code => this.handleYouTubePlayerError(code),
-      onAutoplayBlocked: () => {
-        this.uiManager.setYouTubePlayerStatus('Autoplay diblokir browser. Ketuk Aktifkan audio untuk melanjutkan.');
-        this.uiManager.setYouTubeAutoplayBlocked(true);
-        this.socketClient.cloudMesh.broadcastReadiness('AUTOPLAY_BLOCKED', this.uiManager.currentTrack?.id || '', 'youtube');
-      }
-    });
-
-    const canvas = document.getElementById('visualizerCanvas');
-    if (canvas) {
-      this.visualizer = new Visualizer(canvas, this.audioEngine);
-      this.visualizer.start();
-    }
-
     this.socketClient.connect();
 
     // Prevent accidental page reload / navigate away while in active room
@@ -101,61 +91,6 @@ class App {
         this.wakeLock = await navigator.wakeLock.request('screen');
       }
     } catch (e) {}
-  }
-
-  handleYouTubePlayerState(state, player) {
-    const YT = globalThis.YT;
-    if (state === YT?.PlayerState?.PLAYING || state === 1) {
-      const duration = player?.getDuration?.() || 0;
-      if (duration) {
-        this.audioEngine.currentTrackDuration = duration;
-        if (this.uiManager.elements.totalTimeText) {
-          this.uiManager.elements.totalTimeText.textContent = this.uiManager.formatTime(duration);
-        }
-        if (this.uiManager.currentTrack) this.uiManager.currentTrack.duration = duration;
-      }
-      if (this.uiManager.currentTrack?.sourceType === 'youtube') {
-        this.uiManager.currentTrack.duration = duration || this.uiManager.currentTrack.duration || 0;
-        this.audioEngine.currentTrackDuration = this.uiManager.currentTrack.duration;
-      }
-      this.audioEngine.pauseOffsetSec = player?.getCurrentTime?.() || 0;
-      this.uiManager.setYouTubePlayerStatus('');
-      this.uiManager.setYouTubeAutoplayBlocked(false);
-      this.socketClient.cloudMesh.broadcastReadiness('READY', this.uiManager.currentTrack?.id || '', 'youtube');
-      this.uiManager.setPlayState(true);
-    } else if (state === YT?.PlayerState?.CUED || state === 5) {
-      this.socketClient.cloudMesh.broadcastReadiness('READY', this.uiManager.currentTrack?.id || '', 'youtube');
-    } else if (state === YT?.PlayerState?.PAUSED || state === 2) {
-      this.audioEngine.pauseOffsetSec = player?.getCurrentTime?.() || this.audioEngine.pauseOffsetSec;
-      if (this.uiManager.isPlayingState) this.uiManager.setPlayState(false);
-    } else if (state === YT?.PlayerState?.BUFFERING || state === 3) {
-      this.uiManager.setYouTubePlayerStatus('Memuat video YouTube…');
-    } else if (state === YT?.PlayerState?.ENDED || state === 0) {
-      this.uiManager.setPlayState(false);
-      if (this.socketClient?.roomId && this.socketClient.isHost) this.uiManager.goToNextTrack({ automatic: true });
-      else if (!this.socketClient?.roomId && this.uiManager.repeatMode === 'one' && this.uiManager.currentTrack?.sourceId) {
-        this.audioEngine.pauseOffsetSec = 0;
-        this.youtubePlayer.playAt(this.uiManager.currentTrack.sourceId, this.socketClient.clockSync.getServerTime() + 50, 0)
-          .catch(() => this.uiManager.setYouTubePlayerStatus('Tekan Play di player YouTube untuk mulai.'));
-      } else if (!this.socketClient?.roomId) this.uiManager.goToNextTrack();
-    }
-  }
-
-  handleYouTubePlayerError(code) {
-    const messages = {
-      100: 'Video YouTube tidak tersedia. Pilih video lain.',
-      101: 'Pemilik video tidak mengizinkan pemutaran sematan. Pilih video lain.',
-      150: 'Pemilik video tidak mengizinkan pemutaran sematan. Pilih video lain.',
-      153: 'Player YouTube tidak menerima identitas situs. Muat ulang halaman.'
-    };
-    this.uiManager.setPlayState(false);
-    this.uiManager.setYouTubeAutoplayBlocked(false);
-    this.socketClient?.cloudMesh?.broadcastReadiness('FAILED', this.uiManager.currentTrack?.id || '', 'youtube');
-    this.uiManager.setYouTubePlayerStatus(messages[code] || 'Video YouTube gagal diputar. Coba video lain.', {
-      retryable: ![2, 100, 101, 150, 153].includes(code),
-      sourceUrl: [100, 101, 150].includes(code) && youtubeVideoId(this.uiManager.currentTrack)
-        ? `https://www.youtube.com/watch?v=${youtubeVideoId(this.uiManager.currentTrack)}` : ''
-    });
   }
 
   async handleNetworkEvent(type, payload) {
@@ -212,15 +147,9 @@ class App {
 
         if (payload.playbackState && payload.playbackState.isPlaying) {
           if (youtubeVideoId(payload.currentTrack)) {
-            this.youtubePlayer.playAt(
-              youtubeVideoId(payload.currentTrack),
-              payload.playbackState.startServerTime,
-              payload.playbackState.startOffsetSec || 0
-            ).catch(error => {
-              const status = getYouTubePlaybackError(error, youtubeVideoId(payload.currentTrack));
-              uiManager.setYouTubePlayerStatus(status.message, { retryable: status.retryable, sourceUrl: status.sourceUrl });
-              socketClient.cloudMesh.broadcastReadiness('FAILED', payload.currentTrack?.id || '', 'youtube');
-            });
+            uiManager.setYouTubePlayerVisible(false);
+            uiManager.setYouTubePlayerStatus('YouTube menyediakan metadata saja. Pilih audio file atau direct audio URL untuk diputar.');
+            socketClient.cloudMesh.broadcastReadiness('FAILED', payload.currentTrack?.id || '', 'youtube');
           } else {
             audioEngine.schedulePlayAtServerTime(
               payload.playbackState.startServerTime,
@@ -248,27 +177,10 @@ class App {
           break;
         }
         uiManager.setView(socketClient.roomId ? 'room' : 'player');
-        uiManager.setYouTubePlayerVisible(true);
+        uiManager.setYouTubePlayerVisible(false);
         uiManager.setYouTubeAutoplayBlocked(false);
-        uiManager.setYouTubePlayerStatus('Memuat player YouTube…');
-        const schedule = socketClient.cloudMesh?.lastKnownState;
-        if (typeof schedule === 'number' && schedule > Date.now()) {
-          this.youtubePlayer.playAt(videoId, schedule, payload.startOffsetSec || 0)
-            .then(() => uiManager.setYouTubePlayerStatus(''))
-            .catch(error => {
-              const status = getYouTubePlaybackError(error, videoId);
-              uiManager.setYouTubePlayerStatus(status.message, { retryable: status.retryable, sourceUrl: status.sourceUrl });
-              socketClient.cloudMesh.broadcastReadiness('FAILED', payload.id || '', 'youtube');
-            });
-          break;
-        }
-        this.youtubePlayer.cueVideo(videoId, payload.startOffsetSec || 0)
-          .then(() => uiManager.setYouTubePlayerStatus(''))
-          .catch(error => {
-            const status = getYouTubePlaybackError(error, videoId);
-            uiManager.setYouTubePlayerStatus(status.message, { retryable: status.retryable, sourceUrl: status.sourceUrl });
-            socketClient.cloudMesh.broadcastReadiness('FAILED', payload.id || '', 'youtube');
-          });
+        uiManager.setYouTubePlayerStatus('YouTube menyediakan metadata saja. Putar audio dari file atau direct audio URL.');
+        socketClient.cloudMesh.broadcastReadiness('FAILED', payload.id || '', 'youtube');
         break;
       }
 
@@ -366,7 +278,10 @@ class App {
           audioEngine.generateSyntheticTrack();
           uiManager.updateTrackUI(payload.name || 'Neon Groove Synthwave', 20, payload.thumbnail || '');
         } else {
-          if (youtubeVideoId(payload)) this.socketClient?.cloudMesh?.loadTrackBuffer(payload);
+          if (this.socketClient?.cloudMesh) {
+            this.socketClient.cloudMesh.lastKnownTrack = payload;
+            if (!youtubeVideoId(payload)) this.socketClient.cloudMesh.loadTrackBuffer(payload);
+          }
           uiManager.updateTrackUI(payload.name || 'Pilih trek lagu', payload.duration || 0, payload.thumbnail || '');
           if (payload.name && audioEngine.currentTrackName && audioEngine.currentTrackName !== payload.name) {
             audioEngine.stopLocalPlayback();
@@ -409,7 +324,7 @@ class App {
             : currentTrack.name === trackTitle);
 
           if (isCurrent) {
-            const buffer = await audioEngine.loadAudioFromArrayBuffer(rawBuffer, trackTitle, payload?.trackId || null);
+            const buffer = await decodeRoomAudio(audioEngine, this.socketClient.cloudMesh, { ...payload, arrayBuffer: rawBuffer, trackName: trackTitle });
             uiManager.updateTrackUI(trackTitle, buffer.duration, currentTrack?.thumbnail || '');
             uiManager.renderQueue(uiManager.cachedQueue);
             uiManager.clearTrackLoading();
@@ -437,18 +352,11 @@ class App {
           if (track && youtubeVideoId(track)) {
             socketClient.cloudMesh.lastKnownTrack = track;
             uiManager.setView(socketClient.roomId ? 'room' : 'player');
-            uiManager.setYouTubePlayerVisible(true);
+            uiManager.setYouTubePlayerVisible(false);
             uiManager.updateTrackUI(track.name || 'YouTube video', track.duration || 0, track.thumbnail || '');
             uiManager.renderQueue(uiManager.cachedQueue);
-            this.youtubePlayer.playAt(
-              youtubeVideoId(track),
-              payload.targetServerTime || payload.scheduledServerTime,
-              payload.startOffsetSec || 0
-            ).catch(error => {
-              const status = getYouTubePlaybackError(error, youtubeVideoId(track));
-              uiManager.setYouTubePlayerStatus(status.message, { retryable: status.retryable, sourceUrl: status.sourceUrl });
-              socketClient.cloudMesh.broadcastReadiness('FAILED', track.id || '', 'youtube');
-            });
+            uiManager.setYouTubePlayerStatus('YouTube menyediakan metadata saja. Pilih audio source yang didukung untuk room.');
+            socketClient.cloudMesh.broadcastReadiness('FAILED', track.id || '', 'youtube');
             break;
           }
         }
@@ -498,10 +406,7 @@ class App {
       case 'PAUSED':
       case 'PLAYBACK_PAUSED':
         if (youtubeVideoId(socketClient?.cloudMesh?.lastKnownTrack)) {
-          const offset = payload.currentOffsetSec ?? this.youtubePlayer.getCurrentTime();
-          this.youtubePlayer.pause();
-          audioEngine.pauseOffsetSec = offset;
-          this.youtubePlayer.seekTo(offset);
+          audioEngine.stopLocalPlayback();
           uiManager.setPlayState(false);
           break;
         }
@@ -525,6 +430,7 @@ class App {
       default:
         break;
     }
+    this.notifyStateChange();
   }
 }
 

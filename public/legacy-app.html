@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="id" class="wa-dark" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Rync — music, together</title>
+  <meta name="description" content="Putar musik sendiri atau sinkronkan sesi dengar bareng teman di Rync.">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#0a0a0c">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Rync432">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/vendor/webawesome/webawesome.css">
+  <link rel="stylesheet" href="/css/webawesome-rync.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><circle cx=%2250%22 cy=%2250%22 r=%2245%22 fill=%22%23055989%22/></svg>">
+  
+</head>
+<body>
+  <main class="public-home" id="publicHome" aria-labelledby="publicHomeHeading">
+    <header class="public-header">
+      <a class="public-brand" href="#publicHome" aria-label="Rync, halaman utama">
+        <span class="public-brand-mark" aria-hidden="true">r</span>
+        <span>rync<span class="public-brand-dot">.</span></span>
+      </a>
+      <nav class="public-nav" aria-label="Navigasi halaman utama">
+        <a href="#publicSyncShowcase">Listen together</a>
+        <button type="button" id="publicLoginBtn">Login</button>
+      </nav>
+    </header>
+    <section class="public-hero">
+      <div class="public-hero-copy">
+        <p class="public-kicker">MUSIC, TOGETHER</p>
+        <h1 id="publicHomeHeading">Satu lagu.<br><span>Satu waktu.</span></h1>
+        <p class="public-lede">Putar musik dari perangkatmu. Ajak teman masuk ke room, berbagi antrean, dan mulai bareng.</p>
+        <div class="public-actions">
+          <button type="button" class="public-primary" id="publicGuestBtn">Masuk sebagai guest</button>
+          <span>Tanpa akun. Login bisa nanti.</span>
+        </div>
+      </div>
+      <figure class="public-sync-showcase" id="publicSyncShowcase" aria-labelledby="publicSyncHeading">
+        <figcaption id="publicSyncHeading">Alur sinkronisasi Rync</figcaption>
+        <div class="sync-flow-row">
+          <div class="sync-flow-device"><span class="sync-flow-icon" aria-hidden="true">01</span><strong>Host</strong><small>Pilih lagu</small></div>
+          <span class="sync-flow-line" aria-hidden="true"></span>
+          <div class="sync-flow-device sync-flow-room"><span class="sync-flow-icon" aria-hidden="true">02</span><strong>Room</strong><small>Jadwalkan play</small></div>
+          <span class="sync-flow-line" aria-hidden="true"></span>
+          <div class="sync-flow-device"><span class="sync-flow-icon" aria-hidden="true">03</span><strong>Teman</strong><small>Ikut mendengar</small></div>
+        </div>
+        <p>Perintah putar dan antrean dibagikan ke perangkat dalam room.</p>
+      </figure>
+    </section>
+    <footer class="public-footer">
+      <span>Rync · dengar bareng dari perangkatmu</span>
+      <span><a href="/privacy.html">Privasi</a><a href="/terms.html">Ketentuan</a></span>
+    </footer>
+  </main>
+
+  <div class="app-container" id="appShell" inert aria-hidden="true">
+    
+    <!-- Top Navigation Header -->
+    <header class="app-header" id="mainHeader">
+      <div class="brand-group" id="brandHeader">
+        <div class="brand-logo" id="brandLogo" title="Rync432">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="4" y1="9" x2="4" y2="15"></line>
+            <line x1="8" y1="5" x2="8" y2="19"></line>
+            <line x1="12" y1="2" x2="12" y2="22"></line>
+            <line x1="16" y1="6" x2="16" y2="18"></line>
+            <line x1="20" y1="10" x2="20" y2="14"></line>
+          </svg>
+        </div>
+        <div class="brand-title-wrap">
+          <h1 class="brand-title">RYNC</h1>
+          <span class="brand-tagline">music, together</span>
+        </div>
+      </div>
+
+      <div class="header-right">
+        <button type="button" class="listen-together-button" id="listenTogetherBtn" aria-label="Dengar bareng">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle>
+            <path d="M20 8v6M23 11h-6"></path>
+          </svg>
+          <span id="listenTogetherLabel">Dengar bareng</span>
+        </button>
+        <wa-tooltip for="listenTogetherBtn" placement="bottom">Mulai atau masuk sesi dengar bareng</wa-tooltip>
+        <div class="status-pill" id="connectionStatusPill" role="status" aria-live="polite" aria-label="Status: Online">
+          <div class="status-dot connected" id="connectionDot"></div>
+          <span id="connectionStatus">Online</span>
+        </div>
+
+        <button class="user-profile-btn" id="userAuthBtn" title="Profile & Settings">
+          <div class="user-avatar-img" id="userAvatarContainer">
+            <svg class="google-g-icon" viewBox="0 0 24 24">
+              <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+              <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+              <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
+              <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
+            </svg>
+          </div>
+          <span id="userNameLabel">Settings</span>
+        </button>
+      </div>
+    </header>
+
+    <nav class="primary-nav" aria-label="Navigasi utama">
+      <button type="button" class="primary-nav-item active" id="navHomeBtn" data-view="home" aria-current="page">Home</button>
+      <button type="button" class="primary-nav-item" id="navSearchBtn" data-view="search">Search</button>
+      <button type="button" class="primary-nav-item" id="navLibraryBtn" data-view="library">Library</button>
+      <button type="button" class="primary-nav-item" id="navRoomBtn" data-view="room">Dengar bareng</button>
+    </nav>
+
+    <section class="mini-player" id="miniPlayerBar" aria-label="Pemutar mini" hidden>
+      <button type="button" class="mini-player-track" id="miniPlayerOpenBtn" aria-label="Buka pemutar penuh" aria-controls="activeRoomSection" aria-expanded="false">
+        <span class="mini-player-art" id="miniPlayerArtwork" aria-hidden="true">♫</span>
+        <span class="mini-player-copy"><strong id="miniPlayerTitle">Belum ada lagu</strong><small id="miniPlayerArtist">Pilih lagu untuk mulai</small></span>
+      </button>
+      <span class="mini-player-time" id="miniPlayerTime">0:00</span>
+      <input type="range" class="mini-player-seek" id="miniPlayerSeek" min="0" max="1000" value="0" aria-label="Posisi lagu" aria-valuetext="0:00 dari 0:00">
+      <button type="button" class="mini-player-play" id="miniPlayerPlayBtn" aria-label="Putar">▶</button>
+    </section>
+
+    <!-- Hidden File Input for Batch Music Audio Selection -->
+    <input type="file" id="audioFileInput" aria-label="Pilih file audio lokal" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" multiple style="display: none;">
+
+    <main class="home-dashboard" id="homeDashboard" aria-labelledby="homeDashboardHeading" hidden>
+      <div class="home-topline"><h2 id="homeDashboardHeading">Musik untuk harimu</h2><button type="button" class="library-action" id="homeDashboardSearchBtn">Cari musik</button></div>
+      <section class="home-discovery-section home-chart-section" aria-labelledby="homeChartHeading">
+        <div class="home-section-heading home-discovery-heading">
+          <div><p class="eyebrow">TREN RESMI · INDONESIA</p><h3 id="homeChartHeading">YouTube Charts</h3></div>
+          <button type="button" class="library-action" id="homeChartRefreshBtn" aria-label="Muat ulang chart musik">Muat ulang</button>
+        </div>
+        <p class="home-discovery-status" id="homeChartStatus" role="status" aria-live="polite">Memuat chart musik…</p>
+        <div class="home-discovery-grid home-shelf-track" id="homeChartGrid" aria-busy="true"></div>
+      </section>
+      <section class="home-discovery-section" aria-labelledby="homeDiscoveryHeading">
+        <div class="home-section-heading home-discovery-heading">
+          <div>
+            <p class="eyebrow" id="homeDiscoveryEyebrow">DIPILIH DARI CHART &amp; RIWAYATMU</p>
+            <h3 id="homeDiscoveryHeading">Untuk kamu</h3>
+          </div>
+          <button type="button" class="library-action" id="homeDiscoveryRefreshBtn" aria-label="Muat ulang rekomendasi musik">Muat ulang</button>
+        </div>
+        <div class="home-discovery-filters" role="group" aria-label="Filter musik berdasarkan genre">
+          <button type="button" class="home-discovery-filter active" data-home-genre="for-you" aria-pressed="true">Untuk kamu</button>
+          <button type="button" class="home-discovery-filter" data-home-genre="trending" aria-pressed="false">Lagi ramai</button>
+          <button type="button" class="home-discovery-filter" data-home-genre="pop" aria-pressed="false">Pop</button>
+          <button type="button" class="home-discovery-filter" data-home-genre="k-pop" aria-pressed="false">K-pop</button>
+          <button type="button" class="home-discovery-filter" data-home-genre="rnb" aria-pressed="false">R&amp;B</button>
+          <button type="button" class="home-discovery-filter" data-home-genre="indie" aria-pressed="false">Indie</button>
+          <button type="button" class="home-discovery-filter" data-home-genre="rock" aria-pressed="false">Rock</button>
+        </div>
+        <p class="home-discovery-status" id="homeDiscoveryStatus" role="status" aria-live="polite">Memuat rekomendasi…</p>
+        <div class="home-discovery-grid" id="homeDiscoveryGrid" aria-busy="true"></div>
+      </section>
+      <section class="home-recent-section" aria-labelledby="homeRecentHeading">
+        <div class="home-section-heading">
+          <div>
+            <p class="eyebrow">DARI PERANGKAT INI</p>
+            <h3 id="homeRecentHeading">Putar lagi</h3>
+          </div>
+          <button type="button" class="library-action" id="homeOpenLibraryBtn">Buka library</button>
+        </div>
+        <div class="home-recent-list" id="homeRecentList"></div>
+      </section>
+    </main>
+
+    <section class="search-view" id="searchSection" hidden aria-labelledby="sourceSearchHeading">
+      <!-- Source Hub Tabs -->
+      <div class="spotify-card" id="sourceHubSection">
+        <div class="source-search-heading" id="sourceSearchHeading">
+          <p class="eyebrow">MUSIK YANG KAMU CARI</p>
+          <h2>Cari musik</h2>
+        </div>
+        <div class="source-tabs-header">
+          <button class="source-tab-btn active" id="tabBtnYoutube" type="button">YouTube</button>
+          <button class="source-tab-btn" id="tabBtnDirectUrl" type="button">Direct URL</button>
+        </div>
+        <div class="source-tab-content active" id="tabContentYoutube">
+          <div class="yt-stream-box">
+            <div class="spotify-input-wrap">
+              <input type="text" id="ytUrlInput" class="spotify-input" aria-label="Cari lagu YouTube atau tempel tautan" placeholder="Cari lagu atau tautan YouTube" style="flex: 1; font-size: 0.95rem; padding: 10px 14px;">
+              <button class="btn-spotify btn-spotify-primary" id="fetchYtAudioBtn" type="button" style="padding: 10px 18px; font-weight: 700;">Cari</button>
+            </div>
+            <div class="yt-search-recents" id="ytSearchRecents" role="region" aria-label="Pencarian terbaru" style="display: none;"></div>
+            <div class="yt-search-results" id="ytSearchResults" style="display: none;"></div>
+          </div>
+        </div>
+        <div class="source-tab-content" id="tabContentDirectUrl" style="display: none;">
+          <div class="yt-stream-box">
+            <div class="spotify-input-wrap">
+              <input type="url" id="directUrlInput" class="spotify-input" aria-label="Tautan audio langsung" placeholder="Paste link audio (MP3 / WAV / FLAC / OGG / stream)..." style="flex: 1;">
+              <button class="btn-spotify btn-spotify-primary" id="fetchDirectUrlBtn" type="button">Load &amp; Sync</button>
+            </div>
+            <div id="directUrlFeedback" class="url-feedback-text" style="display: none;"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Landing / Room Select (Hero) -->
+    <section class="spotify-card hero-centered-card" id="roomHeroSection" hidden>
+      <div class="hero-title-group" style="text-align: center;">
+        <h2>Listen together</h2>
+        <p>Bikin room, kirim link, lalu dengarkan bareng dari perangkat masing-masing.</p>
+      </div>
+      <p class="url-feedback-text" id="roomFeedback" role="status" aria-live="polite" hidden></p>
+
+      <div class="room-actions-grid">
+        <!-- Host Tile -->
+        <div class="action-tile">
+          <h3>Buat room</h3>
+          <p>Bagikan kontrol pemutaran dengan teman.</p>
+          <button class="btn-spotify btn-spotify-primary" id="createRoomBtn" style="width: 100%;">
+            Buat Room
+          </button>
+        </div>
+
+        <!-- Join Tile -->
+        <div class="action-tile">
+          <h3>Gabung room</h3>
+          <p>Masukkan kode undangan atau scan QR.</p>
+          <div class="spotify-input-wrap">
+            <input type="text" id="roomCodeInput" class="spotify-input room-code-input" aria-label="Kode undangan room" placeholder="KODE" maxlength="4">
+            <button class="btn-spotify btn-spotify-primary" id="joinRoomBtn">Gabung</button>
+          </div>
+          <button class="btn-spotify btn-spotify-outline" id="scanQrBtn" style="margin-top: 4px; width: 100%;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"></path>
+              <rect x="7" y="7" width="10" height="10" rx="1"></rect>
+            </svg>
+            Scan QR
+          </button>
+        </div>
+      </div>
+      <section class="room-upload" aria-labelledby="roomUploadHeading">
+        <div>
+          <p class="eyebrow">SUMBER DARI PERANGKATMU</p>
+          <h3 id="roomUploadHeading">Upload audio ke room</h3>
+          <p>Tambahkan file lokal ke antrean bersama.</p>
+        </div>
+        <button type="button" class="dropzone-box" id="audioDropzone" aria-label="Pilih file audio untuk ditambahkan">
+          <span class="room-upload-mark" aria-hidden="true">＋</span>
+          <span>Pilih file audio</span>
+          <small>MP3, WAV, OGG, M4A, AAC, FLAC</small>
+        </button>
+      </section>
+    </section>
+
+    <!-- Active Room Interface -->
+    <div id="activeRoomSection" style="display: flex; flex-direction: column; gap: 16px;">
+      <div class="now-playing-toolbar">
+        <button type="button" class="now-playing-close" id="nowPlayingCloseBtn" aria-label="Tutup pemutar penuh">↓</button>
+        <span id="nowPlayingHeading">Sedang diputar</span>
+        <button type="button" class="now-playing-queue" id="nowPlayingQueueBtn" aria-controls="queueCardSection">Antrean ↓</button>
+      </div>
+      
+      <!-- Room Bar -->
+      <div class="active-room-bar">
+        <div class="room-meta-group">
+          <div>
+            <div style="font-size: 0.68rem; color: var(--text-subdued); text-transform: uppercase; font-weight: 700;">KODE ROOM</div>
+            <div class="room-code-tag" id="roomCodeDisplay">----</div>
+          </div>
+          <div id="userRoleBadge" class="role-pill host">HOST</div>
+        </div>
+
+        <div class="room-top-actions">
+          <button class="btn-spotify btn-spotify-primary" id="connectSpeakersBtn">
+            Devices (<span id="activeSpeakerCount">1</span>)
+          </button>
+          <button class="btn-spotify btn-spotify-dark" id="copyRoomLinkBtn">Share</button>
+          <button class="btn-spotify btn-spotify-danger" id="leaveRoomBtn">Keluar</button>
+        </div>
+      </div>
+
+      <div class="room-host-notice" id="hostDisconnectedNotice" role="status" aria-live="polite" hidden>
+        Host terputus. Playback dijeda pada posisi terakhir; room menunggu host kembali.
+      </div>
+
+      <!-- Main Player Stage -->
+      <!-- Notice Banner if Any Satellite Speaker is Downloading/Loading Audio -->
+      <div id="peerLoadingNotice" class="peer-loading-banner" style="display: none;">
+        <span class="loading-spinner-mini"></span>
+        <span id="peerLoadingNoticeText">Speaker lain sedang mengunduh audio...</span>
+      </div>
+
+      <div class="main-grid">
+        
+        <!-- Left: Audio Player -->
+        <div class="player-stage">
+          <div class="spotify-card" id="nowPlayingCard">
+            
+            <div class="track-artwork-row">
+              <div class="album-art-box" id="albumArtBox">
+                <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M9 18V5l12-2v13"></path>
+                  <circle cx="6" cy="18" r="3"></circle>
+                  <circle cx="18" cy="16" r="3"></circle>
+                </svg>
+              </div>
+              <div class="track-info-texts">
+                <div class="track-title" id="trackTitle">Pilih trek lagu</div>
+                <div class="track-sub" id="trackSub">Direct URL, YouTube search, atau file</div>
+              </div>
+              <button type="button" class="favorite-track-btn" id="favoriteTrackBtn" aria-label="Simpan ke lagu favorit" aria-pressed="false">♡</button>
+              <div class="readiness-indicator" id="roomReadinessIndicator" title="Status Kesiapan Speaker">
+                <span class="readiness-dot"></span>
+                <span id="roomReadinessText">1/1 Siap</span>
+              </div>
+              <button class="btn-sync-mini" id="refetchTrackBtn" title="Sync Audio">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
+                </svg>
+                <span>Sync</span>
+              </button>
+            </div>
+
+            <div class="home-empty-state" id="homeEmptyState" hidden>
+              <h2>Mulai dengarkan</h2>
+              <p>Cari lagu dari YouTube, pilih audio di perangkat ini, atau tempel tautan audio.</p>
+              <button type="button" class="btn-spotify btn-spotify-primary" id="homeFindMusicBtn">Cari musik</button>
+            </div>
+
+            <div class="youtube-player-shell" id="youtubePlayerShell" hidden>
+              <div id="youtubePlayerContainer"></div>
+              <p class="youtube-player-status" id="youtubePlayerStatus" role="status" aria-live="polite"></p>
+              <button type="button" class="btn-spotify btn-spotify-dark youtube-player-retry" id="youtubePlayerRetryBtn" hidden>Coba lagi</button>
+              <button type="button" class="btn-spotify btn-spotify-primary youtube-enable-audio" id="youtubeEnableAudioBtn" hidden>Aktifkan audio</button>
+            </div>
+
+            <!-- Visualizer -->
+            <div class="visualizer-container">
+              <canvas id="visualizerCanvas"></canvas>
+            </div>
+
+            <!-- Timeline -->
+            <div class="audio-timeline-wrap">
+              <div class="progress-bar-bg" id="progressBar">
+                <div class="progress-fill" id="progressFill"></div>
+              </div>
+              <div class="timeline-timestamps">
+                <span id="currentTimeText">0:00</span>
+                <span id="totalTimeText">0:00</span>
+              </div>
+            </div>
+
+            <!-- Player transport and shared queue modes -->
+            <div class="player-controls-row">
+              <button type="button" class="btn-ctrl-secondary listen-together-control" id="sharePlayerRoomBtn" title="Mulai dengar bareng">Share</button>
+              <button class="btn-ctrl-secondary" id="shuffleToggleBtn" aria-label="Aktifkan acak" aria-pressed="false" title="Acak mati">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m18 14 4 4-4 4"></path><path d="M18 2l4 4-4 4"></path><path d="M2 18h2.5a6 6 0 0 0 4.2-1.7l6.6-8.6A6 6 0 0 1 19.5 6H22"></path><path d="M2 6h2.5a6 6 0 0 1 4.2 1.7"></path><path d="M14.5 16.3a6 6 0 0 0 5 1.7H22"></path>
+                </svg>
+              </button>
+              <button class="btn-ctrl-secondary" id="redoBtn" title="Restart (0:00)">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                  <polygon points="19 20 9 12 19 4 19 20"></polygon>
+                  <line x1="5" y1="19" x2="5" y2="5"></line>
+                </svg>
+              </button>
+
+              <!-- Single Alternating Play/Pause Toggle Button -->
+              <button class="btn-spotify-circle play-toggle-btn" id="playPauseToggleBtn" title="Play / Pause Bersama">
+                <svg id="togglePlayIcon" width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
+                  <polygon points="6 3 20 12 6 21 6 3"></polygon>
+                </svg>
+                <svg id="togglePauseIcon" width="28" height="28" viewBox="0 0 24 24" fill="currentColor" style="display: none;">
+                  <rect x="6" y="4" width="4" height="16"></rect>
+                  <rect x="14" y="4" width="4" height="16"></rect>
+                </svg>
+              </button>
+
+              <button class="btn-ctrl-secondary" id="nextBtn" title="Lagu Selanjutnya (Next)">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                  <polygon points="5 4 15 12 5 20 5 4"></polygon>
+                  <line x1="19" y1="5" x2="19" y2="19"></line>
+                </svg>
+              </button>
+              <button class="btn-ctrl-secondary" id="repeatToggleBtn" aria-label="Ulangi mati" aria-pressed="false" data-repeat-mode="off" title="Ulangi mati">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m17 2 4 4-4 4"></path><path d="M3 11V9a3 3 0 0 1 3-3h15"></path><path d="m7 22-4-4 4-4"></path><path d="M21 13v2a3 3 0 0 1-3 3H3"></path>
+                </svg>
+                <span class="repeat-one-indicator" aria-hidden="true">1</span>
+              </button>
+            </div>
+
+            <!-- Volume & Spatial Channel Control (This Device) -->
+            <div class="player-local-output-controls" style="margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 12px;">
+              <div class="volume-control-wrap">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                </svg>
+                <input type="range" class="range-slider" id="volumeSlider" aria-label="Volume perangkat ini" min="0" max="1" step="0.01" value="1">
+              </div>
+
+              <!-- Spatial Channel Selector (This Device) -->
+              <div class="segmented-channel-chips" style="width: 100%;">
+                <button class="channel-chip active" id="spatialStereo" data-role="stereo">Stereo</button>
+                <button class="channel-chip" id="spatialLeft" data-role="left">Left (L)</button>
+                <button class="channel-chip" id="spatialRight" data-role="right">Right (R)</button>
+                <button class="channel-chip" id="spatialCenter" data-role="center">Center</button>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- Collaborative Queue / Playlist Section -->
+          <div class="spotify-card" id="queueCardSection">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+              <div style="font-weight: 700; font-size: 0.95rem; color: var(--text-base);">Antrean Lagu</div>
+              <div class="queue-header-actions">
+                <span id="queueCountBadge" style="font-size: 0.72rem; color: var(--text-silver); font-weight: 600;">0 lagu</span>
+                <button id="clearUpcomingBtn" class="queue-clear-btn" type="button" hidden>Hapus berikutnya</button>
+              </div>
+            </div>
+
+            <div class="queue-list" id="queueListContainer">
+              <div class="queue-empty-msg">Antrean kosong. Tambah lagu dari Direct URL, YouTube, atau upload file.</div>
+            </div>
+            <div id="queueUndoBar" class="queue-undo-bar" role="status" aria-live="polite" hidden>
+              <span>Lagu berikutnya dihapus.</span>
+              <button id="queueUndoBtn" type="button">Undo</button>
+            </div>
+          </div>
+
+
+
+        </div>
+
+        <!-- Right: Connected Devices List -->
+        <div class="devices-stage">
+          <div class="spotify-card">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+              <div style="font-weight: 700; font-size: 0.95rem; color: var(--text-base);">Device</div>
+              <button class="btn-spotify btn-spotify-outline" id="manageDevicesBtn" style="padding: 4px 10px; font-size: 0.72rem; min-height: 28px;">
+                QR Code
+              </button>
+            </div>
+            <div class="devices-list" id="devicesList"></div>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+
+    <section class="library-view" id="librarySection" hidden aria-labelledby="libraryHeading">
+      <div class="library-heading-row">
+        <div>
+          <p class="eyebrow">MUSIKMU</p>
+          <h2 id="libraryHeading">Library</h2>
+        </div>
+        <button type="button" class="btn-spotify btn-spotify-primary" id="createPlaylistBtn">Playlist baru</button>
+      </div>
+      <section class="library-group" aria-labelledby="playlistHeading">
+        <h3 id="playlistHeading">Playlist</h3>
+        <div id="playlistList" class="library-list"></div>
+      </section>
+      <section class="library-group" aria-labelledby="favoritesHeading">
+        <h3 id="favoritesHeading">Lagu yang disukai</h3>
+        <div id="favoriteList" class="library-list"></div>
+      </section>
+      <section class="library-group" aria-labelledby="localAudioHeading">
+        <h3 id="localAudioHeading">Audio di perangkat ini</h3>
+        <div id="localAudioList" class="library-list"></div>
+      </section>
+      <section class="library-group" aria-labelledby="recentHeading">
+        <div class="library-group-heading">
+          <h3 id="recentHeading">Baru diputar</h3>
+          <button type="button" class="library-action" id="clearHistoryBtn">Hapus riwayat</button>
+        </div>
+        <div id="recentList" class="library-list"></div>
+      </section>
+    </section>
+
+  </div>
+
+  <!-- Camera QR Scanner Modal -->
+  <div class="modal-overlay" id="qrScannerModal">
+    <div class="modal-content" style="max-width: 360px; text-align: center;">
+      <button class="modal-close-btn" id="qrScannerCloseBtn">&times;</button>
+        <h3 style="font-size: 1.1rem; font-weight: 700; color: var(--text-base);">Scan QR Code</h3>
+      <p style="font-size: 0.78rem; color: var(--text-silver);">Arahkan kamera ke QR Code Host untuk gabung otomatis.</p>
+      
+      <div class="scanner-video-wrap">
+        <video id="qrVideo" playsinline autoplay muted style="width: 100%; border-radius: 8px; background: #000;"></video>
+        <div class="scanner-target-box"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Host Device Settings Modal (Per-Device Channel & Volume Control) -->
+  <div class="modal-overlay" id="deviceSettingsModal">
+    <div class="modal-content" style="max-width: 380px;">
+      <button class="modal-close-btn" id="deviceSettingsCloseBtn">&times;</button>
+      
+      <div style="text-align: center;">
+        <h3 style="font-size: 1.1rem; font-weight: 700; color: var(--text-base);" id="modalTargetDeviceName">Pengaturan Speaker</h3>
+        <p style="font-size: 0.78rem; color: var(--text-silver); margin-top: 2px;">Atur alokasi channel suara dan volume speaker ini.</p>
+      </div>
+
+      <div class="settings-box" style="margin-top: 8px;">
+        <div style="font-size: 0.8rem; font-weight: 700; color: var(--text-base); margin-bottom: 8px;">Alokasi Channel:</div>
+        <div class="segmented-channel-chips" style="width: 100%;">
+          <button class="channel-chip active" id="modalSpatialStereo" style="flex: 1;">Stereo</button>
+          <button class="channel-chip" id="modalSpatialLeft" style="flex: 1;">Left (L)</button>
+          <button class="channel-chip" id="modalSpatialRight" style="flex: 1;">Right (R)</button>
+          <button class="channel-chip" id="modalSpatialCenter" style="flex: 1;">Center</button>
+        </div>
+      </div>
+
+      <div class="settings-box">
+        <div style="display: flex; justify-content: space-between; font-size: 0.8rem; font-weight: 700; color: var(--text-base); margin-bottom: 6px;">
+          <span>Volume Speaker:</span>
+          <span id="modalVolumeText" style="color: var(--rync-accent);">100%</span>
+        </div>
+        <input type="range" class="range-slider" id="modalDeviceVolume" aria-label="Volume speaker yang dipilih" min="0" max="1" step="0.05" value="1">
+      </div>
+
+      <div style="display: flex; gap: 8px; margin-top: 10px;">
+        <button class="btn-spotify btn-spotify-danger" id="removeDeviceFromRoomBtn" style="padding: 6px 12px; font-size: 0.78rem;">
+          Hapus Device
+        </button>
+        <button class="btn-spotify btn-spotify-primary" id="saveDeviceSettingsBtn" style="flex: 1;">
+          Terapkan
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Spotify Connect Devices & QR Modal -->
+  <div class="modal-overlay" id="devicesModal">
+    <div class="modal-content" style="max-width: 440px;">
+      <button class="modal-close-btn" id="devicesModalCloseBtn">&times;</button>
+      
+      <div style="text-align: center;">
+        <h3 style="font-size: 1.15rem; font-weight: 700; color: var(--text-base);">Sambungkan Device</h3>
+        <p style="font-size: 0.8rem; color: var(--text-silver); margin-top: 4px;">Scan QR dari HP lain untuk gabung room ini.</p>
+      </div>
+
+      <div class="qr-code-box">
+        <div id="roomQrCodeContainer"></div>
+      </div>
+
+      <button class="btn-spotify btn-spotify-primary" id="copyRoomLinkModalBtn" style="width: 100%;">
+        Salin Link Room
+      </button>
+
+      <div style="margin-top: 8px;">
+        <div style="font-weight: 700; font-size: 0.85rem; color: var(--text-base); margin-bottom: 6px;">Device di Room (Klik utk Atur):</div>
+        <div class="devices-list" id="devicesMatrixList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Profile & Audio Settings Modal -->
+  <wa-dialog id="authModal" class="profile-settings-dialog" label="Settings & Profile" without-header light-dismiss>
+    <div class="modal-content" style="max-width: 420px;">
+      <button class="modal-close-btn" id="modalCloseBtn">&times;</button>
+      
+      <h3 style="font-size: 1.15rem; font-weight: 700; color: var(--text-base); text-align: center;">Settings & Profile</h3>
+
+      <div class="settings-box">
+        <div class="toggle-row">
+          <div>
+            <div class="toggle-title">Tema terang</div>
+            <div class="toggle-desc">Gunakan permukaan warna kertas.</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="themeToggle" aria-label="Aktifkan tema terang">
+            <span class="slider-round"></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="settings-box privacy-settings">
+        <strong>Privasi &amp; data</strong>
+        <p>Library dan preferensi tersimpan di browser ini. Persetujuan dapat dicabut kapan saja.</p>
+        <div class="privacy-links">
+          <a href="/privacy.html">Kebijakan Privasi</a>
+          <a href="/terms.html">Ketentuan Penggunaan</a>
+          <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">Ketentuan YouTube</a>
+        </div>
+        <button type="button" class="btn-spotify btn-spotify-outline" id="revokePrivacyConsentBtn">Cabut persetujuan dan hapus data lokal</button>
+      </div>
+
+      <!-- Account Card -->
+      <div class="settings-box">
+        <div id="authLoggedOutView" style="display: flex; flex-direction: column; gap: 8px;">
+          <button class="btn-google-login" id="googleSignInActionBtn">
+            <svg class="google-g-icon" viewBox="0 0 24 24">
+              <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+              <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+              <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
+              <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
+            </svg>
+            Sign in with Google
+          </button>
+        </div>
+
+        <div id="authLoggedInView" style="display: none; align-items: center; justify-content: space-between;">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <img id="userModalAvatar" src="" alt="Avatar" style="width: 38px; height: 38px; border-radius: 50%; border: 2px solid var(--rync-accent);">
+            <div>
+              <div id="userModalName" style="font-weight: 700; font-size: 0.9rem; color: var(--text-base);">User</div>
+              <div id="userModalEmail" style="font-size: 0.72rem; color: var(--text-silver);">email@gmail.com</div>
+            </div>
+          </div>
+          <button class="btn-spotify btn-spotify-danger" id="signOutBtn" style="padding: 6px 12px; font-size: 0.75rem; min-height: 32px;">Keluar</button>
+        </div>
+      </div>
+
+      <!-- Feature: Metronome Toggle -->
+      <div class="settings-box">
+        <div class="toggle-row">
+          <div>
+            <div class="toggle-title">Metronome</div>
+            <div class="toggle-desc">Ketukan 100 BPM berbunyi di perangkat ini.</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="metronomeToggle">
+            <span class="slider-round"></span>
+          </label>
+        </div>
+      </div>
+
+      <details class="spotify-card audio-tuning-card" id="audioTuningSection">
+        <summary class="audio-tuning-summary">
+          <span>Audio &amp; sinkronisasi</span>
+          <span id="activeEqNameTag" style="font-size: 0.72rem; color: var(--rync-accent); font-weight: 700;">Studio Master</span>
+        </summary>
+        <div style="margin-bottom: 14px;">
+          <div style="font-size: 0.74rem; color: var(--text-silver); font-weight: 600; margin-bottom: 6px;">Equalizer</div>
+          <div class="preset-chips">
+            <button class="chip-btn active" id="eqStudioBtn" data-eq="studio">Studio</button>
+            <button class="chip-btn" id="eqBassBtn" data-eq="bassboost">Bass</button>
+            <button class="chip-btn" id="eqVocalBtn" data-eq="vocal">Vokal</button>
+            <button class="chip-btn" id="eqFlatBtn" data-eq="flat">Flat</button>
+          </div>
+        </div>
+        <div style="padding-top: 10px; border-top: 1px solid var(--border-subtle);">
+          <div class="tuner-header">
+            <div>
+              <div style="font-weight: 700; font-size: 0.9rem; color: var(--text-base);">Kompensasi latency perangkat</div>
+              <div style="font-size: 0.75rem; color: var(--text-silver);">Atur per speaker bila output berbeda waktu.</div>
+            </div>
+            <div class="current-offset-display" id="latencyDisplay">0 ms</div>
+          </div>
+          <div class="preset-chips" style="margin-top: 8px;">
+            <button class="chip-btn active" id="presetWired">Headphone (0 ms)</button>
+            <button class="chip-btn" id="presetInternal">Laptop (+15 ms)</button>
+            <button class="chip-btn" id="presetBt">Bluetooth (+120 ms)</button>
+          </div>
+          <div class="precision-step-group" style="margin-top: 10px;">
+            <button class="step-btn" id="stepMinus1" aria-label="Kurangi latency 1 milidetik">−</button>
+            <input type="range" class="range-slider" id="latencySlider" min="-100" max="300" step="1" value="0" aria-label="Kompensasi latency audio">
+            <button class="step-btn" id="stepPlus1" aria-label="Tambah latency 1 milidetik">+</button>
+          </div>
+          <div class="nudge-buttons" style="margin-top: 8px;">
+            <button class="nudge-btn" id="nudgeMinus10">−10 ms</button>
+            <button class="nudge-btn" id="nudgeMinus2">−2 ms</button>
+            <button class="nudge-btn" id="nudgePlus2">+2 ms</button>
+            <button class="nudge-btn" id="nudgePlus10">+10 ms</button>
+          </div>
+        </div>
+      </details>
+
+    </div>
+  </wa-dialog>
+
+  <section class="privacy-gate" id="privacyGate" role="dialog" aria-modal="true" aria-labelledby="privacyGateTitle" hidden>
+    <div class="privacy-gate-panel">
+      <button type="button" class="privacy-gate-back" id="privacyGateCancelBtn">Kembali</button>
+      <p class="eyebrow">RYNC · SEBELUM MULAI</p>
+      <h2 id="privacyGateTitle">Dengar bareng, dengan jelas.</h2>
+      <p>Rync memakai YouTube Data API dan pemutar YouTube untuk pencarian dan playback. Room mengirim kode room, nama perangkat, antrean, lagu aktif, dan status koneksi ke server Rync agar sesi bisa disinkronkan.</p>
+      <p>Library, riwayat, antrean personal, dan preferensi disimpan di browser perangkat ini. Lihat cara kerja penyimpanan, layanan pihak ketiga, dan penghapusan data di kebijakan kami.</p>
+      <div class="privacy-gate-links">
+        <a href="/privacy.html" target="_blank" rel="noopener noreferrer">Baca Kebijakan Privasi</a>
+        <a href="/terms.html" target="_blank" rel="noopener noreferrer">Baca Ketentuan Penggunaan</a>
+        <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">Ketentuan YouTube</a>
+      </div>
+      <label class="privacy-consent-check">
+        <input id="privacyConsentCheckbox" type="checkbox">
+        <span>Saya telah membaca dan menyetujui Kebijakan Privasi serta Ketentuan Penggunaan Rync. Saya memahami penggunaan Rync tunduk pada Ketentuan YouTube.</span>
+      </label>
+      <p class="privacy-gate-error" id="privacyGateError" role="alert" hidden>Persetujuan belum tersimpan. Aktifkan penyimpanan browser, lalu coba lagi.</p>
+      <button type="button" class="btn-spotify btn-spotify-primary" id="privacyConsentAcceptBtn" disabled>Setuju &amp; mulai</button>
+    </div>
+  </section>
+
+  <footer class="legal-footer" id="legalFooter" inert aria-hidden="true">
+    <span>Rync bukan produk Google atau YouTube.</span>
+    <a href="/privacy.html">Privasi</a>
+    <a href="/terms.html">Ketentuan Rync</a>
+    <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">Ketentuan YouTube</a>
+  </footer>
+
+  <!-- Scripts -->
+  <script type="module" src="/js/privacyGate.js"></script>
+</body>
+</html>

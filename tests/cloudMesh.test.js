@@ -24,6 +24,27 @@ function makeAudioChunkFrame(sequence, timestamp, bytes) {
 }
 
 describe('CloudMesh audio transfer', () => {
+  it('does not schedule YouTube embeds as synchronized room audio', async () => {
+    const events = [];
+    const mesh = new CloudMesh((type, payload) => events.push({ type, payload }));
+    mesh.isHost = true;
+    mesh.roomId = 'ROOM';
+    mesh.peerId = 'host';
+    mesh.hostToken = 'token';
+    mesh.publishMqtt = vi.fn();
+    mesh.broadcastDataChannelMessage = vi.fn();
+    vi.stubGlobal('fetch', vi.fn());
+
+    await expect(mesh.broadcastPlay(Date.now() + 1500, 0, {
+      id: 'yt_dQw4w9WgXcQ', sourceType: 'youtube', sourceId: 'dQw4w9WgXcQ'
+    })).resolves.toBe(false);
+
+    expect(fetch).not.toHaveBeenCalled();
+    expect(mesh.publishMqtt).not.toHaveBeenCalled();
+    expect(mesh.broadcastDataChannelMessage).not.toHaveBeenCalled();
+    expect(events.at(-1)).toMatchObject({ type: 'PLAYBACK_SYNC_ERROR', payload: { action: 'play' } });
+  });
+
   it('does not broadcast room play before the server accepts the authoritative state', async () => {
     const events = [];
     const mesh = new CloudMesh((type, payload) => events.push({ type, payload }));
@@ -615,7 +636,7 @@ describe('CloudMesh audio transfer', () => {
 
     await mesh.loadTrackBuffer({ id: 'track-1', name: 'Track' });
 
-    expect(mesh.broadcastReadiness).toHaveBeenLastCalledWith('READY', 'track-1', 'cache');
+    expect(mesh.broadcastReadiness).not.toHaveBeenCalledWith('READY', 'track-1', 'cache');
   });
 
   it('creates a fresh room with an empty authoritative queue', async () => {
@@ -856,7 +877,7 @@ describe('CloudMesh audio transfer', () => {
     await vi.advanceTimersByTimeAsync(4_000);
     await loading;
 
-    expect(mesh.broadcastReadiness).toHaveBeenLastCalledWith('READY', 'track-1', 'relay');
+    expect(mesh.broadcastReadiness).not.toHaveBeenCalledWith('READY', 'track-1', 'relay');
     expect(events).toContainEqual(expect.objectContaining({ type: 'BINARY_AUDIO_RECEIVED' }));
     expect(events).not.toContainEqual(expect.objectContaining({ type: 'AUDIO_TRANSFER_PROGRESS', payload: expect.objectContaining({ status: 'Menunggu audio...' }) }));
   });
@@ -943,7 +964,7 @@ describe('CloudMesh audio transfer', () => {
 
     await mesh.fetchRemoteAudioUrl('/api/room?action=get_audio&audioId=audio-1', 'Track', 'track-1');
 
-    expect(mesh.broadcastReadiness).toHaveBeenLastCalledWith('READY', 'track-1', 'relay');
+    expect(mesh.broadcastReadiness).not.toHaveBeenCalledWith('READY', 'track-1', 'relay');
     expect(mesh.audioRouteByTrack.get('track-1')).toBe('relay');
   });
 
@@ -1121,7 +1142,9 @@ describe('CloudMesh audio transfer', () => {
     mesh.queueRevision = 3;
     mesh.publishMqtt = vi.fn();
     mesh.broadcastDataChannelMessage = vi.fn();
+    mesh.loadTrackBuffer = vi.fn(() => Promise.resolve());
     const selectedTrack = { id: 'queued-track', name: 'Queued track' };
+    mesh.localPeersMap.set('host-peer', { id: 'host-peer', readiness: 'READY', readinessTrackId: selectedTrack.id });
     const fetchMock = vi.fn()
       .mockResolvedValueOnce({ ok: true, json: async () => ({
         success: true, track: selectedTrack, queue: [selectedTrack], queueRevision: 4, startOffsetSec: 0
@@ -1132,9 +1155,77 @@ describe('CloudMesh audio transfer', () => {
     await expect(mesh.playQueueItem('queued-track', true)).resolves.toBe(false);
 
     expect(events.some(event => event.type === 'SCHEDULED_PLAY')).toBe(false);
-    expect(mesh.publishMqtt).not.toHaveBeenCalled();
-    expect(mesh.broadcastDataChannelMessage).not.toHaveBeenCalled();
+    expect(mesh.publishMqtt).toHaveBeenCalledTimes(1);
+    expect(mesh.broadcastDataChannelMessage).toHaveBeenCalledTimes(1);
     expect(events.at(-1)).toMatchObject({ type: 'PLAYBACK_SYNC_ERROR', payload: { action: 'play' } });
+  });
+
+  it('does not schedule a queued room track until the host has decoded it', async () => {
+    const events = [];
+    const mesh = new CloudMesh((type, payload) => events.push({ type, payload }));
+    mesh.isHost = true;
+    mesh.roomId = 'ROOM';
+    mesh.peerId = 'host-peer';
+    mesh.hostToken = 'token';
+    mesh.queueRevision = 3;
+    mesh.publishMqtt = vi.fn();
+    mesh.broadcastDataChannelMessage = vi.fn();
+    mesh.loadTrackBuffer = vi.fn(() => Promise.resolve());
+    const track = { id: 'queued-track', name: 'Queued track', audioUrl: 'https://audio.test/track.mp3' };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ success: true, track, queue: [], queueRevision: 4, startOffsetSec: 0 }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ success: true }) });
+    vi.stubGlobal('fetch', fetchMock);
+    mesh.broadcastReadiness = vi.fn((readiness, trackId) => {
+      const peer = mesh.localPeersMap.get('host-peer') || { id: 'host-peer' };
+      peer.readiness = readiness;
+      peer.readinessTrackId = trackId;
+      mesh.localPeersMap.set('host-peer', peer);
+    });
+
+    const selection = mesh.playQueueItem('queued-item', true);
+    await vi.waitFor(() => expect(mesh.loadTrackBuffer).toHaveBeenCalledWith(track));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(events.some(event => event.type === 'SCHEDULED_PLAY')).toBe(false);
+
+    mesh.broadcastReadiness('READY', track.id, 'direct');
+    await selection;
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(events.some(event => event.type === 'SCHEDULED_PLAY')).toBe(true);
+  });
+
+  it('lets ready devices continue after a slow peer readiness deadline', async () => {
+    vi.useFakeTimers();
+    const mesh = new CloudMesh(() => {});
+    mesh.peerId = 'host';
+    mesh.localPeersMap.set('host', { id: 'host', readiness: 'READY', readinessTrackId: 'track-1' });
+    mesh.localPeersMap.set('slow', { id: 'slow', readiness: 'PREPARING', readinessTrackId: 'track-1' });
+
+    const waiting = mesh.waitForTrackReadiness('track-1', 500);
+    let settled = false;
+    waiting.then(() => { settled = true; });
+    await vi.advanceTimersByTimeAsync(199);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(waiting).resolves.toMatchObject({ ready: true, pendingPeerIds: ['slow'] });
+  });
+
+  it('does not accept stale readiness from a previous queue track', async () => {
+    const mesh = new CloudMesh(() => {});
+    mesh.peerId = 'host';
+    mesh.localPeersMap.set('host', { id: 'host', readiness: 'READY', readinessTrackId: 'old-track' });
+
+    await expect(mesh.waitForTrackReadiness('new-track', 0)).resolves.toMatchObject({ ready: false });
+  });
+
+  it('bounds the room start lead using the measured clock round trip', () => {
+    const mesh = new CloudMesh(() => {});
+    expect(mesh.getPlaybackStartLeadMs()).toBe(800);
+    mesh.clockSync = { rtt: 500 };
+    expect(mesh.getPlaybackStartLeadMs()).toBe(1500);
+    mesh.clockSync.rtt = 10_000;
+    expect(mesh.getPlaybackStartLeadMs()).toBe(3000);
   });
 
   it('rebases a queue addition once on a conflict snapshot', async () => {
@@ -1778,7 +1869,7 @@ describe('CloudMesh audio transfer', () => {
     expect(mesh.currentFetchingTrackKey).toBeNull();
     expect(mesh.pendingTrackBufferRequest).toBeNull();
     expect(mesh.updateLoadingState).toHaveBeenCalledWith(false, 'Siap');
-    expect(mesh.broadcastReadiness).toHaveBeenCalledWith('READY', track.id, 'cache');
+    expect(mesh.broadcastReadiness).not.toHaveBeenCalledWith('READY', track.id, 'cache');
     expect(events).toContainEqual(expect.objectContaining({
       type: 'AUDIO_TRANSFER_PROGRESS', payload: { pct: 100, status: 'Audio siap!' }
     }));

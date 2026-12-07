@@ -44,6 +44,12 @@ function isValidRoomQueueSource(item) {
   return true;
 }
 
+function isYouTubeTrack(track) {
+  if (!track || typeof track !== 'object') return false;
+  if (track.sourceType === 'youtube' || /^yt_[A-Za-z0-9_-]{11}$/.test(track.id || '')) return true;
+  return typeof track.audioUrl === 'string' && track.audioUrl.startsWith('/api/yt-stream');
+}
+
 const queueRevisionOf = room => Number.isSafeInteger(room?.queueRevision) ? room.queueRevision : 0;
 const queueItemKey = item => item?.queueItemId || item?.id;
 const canonicalizeJson = value => Array.isArray(value)
@@ -55,6 +61,12 @@ const sameQueueItem = (item, track) => item && track && (item.queueItemId && tra
   ? item.queueItemId === track.queueItemId
   : item.id === track.id);
 const currentQueueItem = (queue, track) => queue.find(item => sameQueueItem(item, track));
+const scheduledTargetTime = (value, now) => {
+  const target = Number(value);
+  return Number.isFinite(target) && target >= now + 200 && target <= now + 5_000
+    ? Math.round(target)
+    : now + 800;
+};
 const updateQueueRevision = (room, previousQueue) => {
   if (previousQueue !== JSON.stringify(room.queue || [])) room.queueRevision = queueRevisionOf(room) + 1;
 };
@@ -408,6 +420,7 @@ export default async function handler(req, res) {
           id: peerId,
           deviceName,
           readiness: 'READY',
+          readinessTrackId: '',
           audioRoute: 'unknown',
           isAudioLoading: false,
           isHost: true,
@@ -450,6 +463,7 @@ export default async function handler(req, res) {
       deviceName,
       isHost: isReturningHost,
       readiness: 'PREPARING',
+      readinessTrackId: '',
       audioRoute: 'unknown',
       isAudioLoading: true,
       role: 'stereo',
@@ -639,6 +653,9 @@ export default async function handler(req, res) {
   if (action === 'play') {
     const room = rooms.get(roomId);
     if (!requireHost(room, body.hostToken)) return;
+    if (isYouTubeTrack(body.track || room.track)) {
+      return res.status(422).json({ success: false, error: 'UNSUPPORTED_ROOM_AUDIO_SOURCE' });
+    }
     room.state = 'PLAYING';
     room.targetServerTime = body.targetServerTime || now + 800;
     room.startOffsetSec = body.startOffsetSec || 0;
@@ -843,6 +860,9 @@ export default async function handler(req, res) {
       const qId = body.queueId;
       const target = room.queue.find(q => queueItemKey(q) === qId || (!q.queueItemId && q.id === qId));
       if (target) {
+        if (isYouTubeTrack(target)) {
+          return res.status(422).json({ success: false, error: 'UNSUPPORTED_ROOM_AUDIO_SOURCE' });
+        }
         room.track = target;
         if (room.shuffle) room.shufflePlayedIds = [queueItemKey(target)];
         room.state = 'PAUSED';
@@ -965,12 +985,15 @@ export default async function handler(req, res) {
         });
       }
       const nextTrack = selection.nextTrack;
+      if (nextTrack && isYouTubeTrack(nextTrack)) {
+        return res.status(422).json({ success: false, error: 'UNSUPPORTED_ROOM_AUDIO_SOURCE' });
+      }
       if (room.shuffle) room.shufflePlayedIds = selection.playedIds;
 
       if (nextTrack) {
         room.track = nextTrack;
         room.state = 'PLAYING';
-        room.targetServerTime = now + 800;
+        room.targetServerTime = scheduledTargetTime(body.targetServerTime, now);
         room.startOffsetSec = 0;
       } else {
         room.state = 'PAUSED';
@@ -997,10 +1020,13 @@ export default async function handler(req, res) {
       if (room.queue && room.queue.length > 0) {
         const currentIndex = room.track ? room.queue.indexOf(currentQueueItem(room.queue, room.track)) : 0;
         const prevIndex = (currentIndex > 0) ? currentIndex - 1 : room.queue.length - 1;
-        
-        room.track = room.queue[prevIndex] || room.queue[0];
+        const previousTrack = room.queue[prevIndex] || room.queue[0];
+        if (isYouTubeTrack(previousTrack)) {
+          return res.status(422).json({ success: false, error: 'UNSUPPORTED_ROOM_AUDIO_SOURCE' });
+        }
+        room.track = previousTrack;
         room.state = 'PLAYING';
-        room.targetServerTime = now + 800;
+        room.targetServerTime = scheduledTargetTime(body.targetServerTime, now);
         room.startOffsetSec = 0;
       } else {
         room.state = 'PAUSED';

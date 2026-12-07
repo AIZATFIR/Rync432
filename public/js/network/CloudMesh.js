@@ -1,5 +1,5 @@
 // CloudMesh: High-Precision WebRTC Local Mesh + Serverless Edge Relay
-// Connects Laptop & Mobile Phones with Sub-Millisecond Clock Alignment
+// Connects browsers with clock alignment based on measured network timing.
 import { recordLocalMetric } from '../metrics/localMetrics.js';
 import { roomJoinMessage } from './roomJoinMessage.js';
 
@@ -20,6 +20,9 @@ const QUEUE_ACK_RESULT_CACHE_MAX_ITEMS = 500;
 const QUEUE_CONFLICT_RETRY_LIMIT = 5;
 const ROOM_POLL_TIMEOUT_MS = 8_000;
 const ROOM_JOIN_TIMEOUT_MS = 8_000;
+const TRACK_READINESS_TIMEOUT_MS = 3_000;
+const TRACK_READINESS_POLL_INTERVAL_MS = 50;
+const TRACK_PEER_READINESS_GRACE_MS = 200;
 const SIGNAL_DEDUPE_MAX_ITEMS = 512;
 const AUDIO_ROUTES = new Set(['unknown', 'p2p', 'relay', 'direct', 'youtube', 'local', 'cache']);
 const queueItemKey = item => item?.queueItemId || item?.id;
@@ -154,6 +157,44 @@ export class CloudMesh {
 
   serverTimeNow() {
     return this.clockSync?.getServerTime?.() || Date.now();
+  }
+
+  getPlaybackStartLeadMs() {
+    const rtt = Number(this.clockSync?.rtt) || 0;
+    return Math.max(800, Math.min(3_000, Math.ceil((2 * rtt) + 500)));
+  }
+
+  async waitForTrackReadiness(trackId, timeoutMs = TRACK_READINESS_TIMEOUT_MS) {
+    const deadline = Date.now() + timeoutMs;
+    let hostReadyAt = null;
+    let peers = [];
+    do {
+      peers = [...this.localPeersMap.values()].filter(peer => peer?.id);
+      const readyPeers = peers.filter(peer => peer.readiness === 'READY' && peer.readinessTrackId === trackId);
+      const localReady = readyPeers.some(peer => peer.id === this.peerId);
+      if (localReady) {
+        hostReadyAt ??= Date.now();
+        const pendingPeerIds = peers.filter(peer => !readyPeers.includes(peer)).map(peer => peer.id);
+        if (!pendingPeerIds.length || Date.now() >= hostReadyAt + TRACK_PEER_READINESS_GRACE_MS) {
+          return { ready: true, readyPeers, pendingPeerIds };
+        }
+      }
+      if (Date.now() >= deadline) return { ready: localReady, readyPeers, pendingPeerIds: peers.filter(peer => !readyPeers.includes(peer)).map(peer => peer.id) };
+      await new Promise(resolve => setTimeout(resolve, Math.min(TRACK_READINESS_POLL_INTERVAL_MS, Math.max(1, deadline - Date.now()))));
+    } while (true);
+  }
+
+  async prepareTrackForRoom(track) {
+    if (!this.isHost || !track?.id || youtubeVideoId(track)) return false;
+    this.lastKnownTrack = track;
+    this.broadcastReadiness('PREPARING', track.id, 'unknown');
+    this.onEvent('TRACK_METADATA', track);
+    this.publishMqtt(this.roomTopic, { type: 'TRACK_METADATA', metadata: track });
+    this.broadcastDataChannelMessage({ type: 'TRACK_METADATA', metadata: track });
+    this.broadcastChannel?.postMessage({ type: 'TRACK_METADATA', metadata: track });
+    this.loadTrackBuffer(track);
+    const readiness = await this.waitForTrackReadiness(track.id);
+    return readiness.ready;
   }
 
   loadHostToken(roomId) {
@@ -499,6 +540,7 @@ export class CloudMesh {
                 latencyOffset: 0,
                 isAudioLoading: true,
                 readiness: 'PREPARING',
+                readinessTrackId: '',
                 audioRoute: 'unknown',
                 lastSeen: Date.now()
               }
@@ -609,6 +651,7 @@ export class CloudMesh {
               if (msg.peerId && this.localPeersMap.has(msg.peerId)) {
                 const p = this.localPeersMap.get(msg.peerId);
                 p.readiness = msg.readiness || 'READY';
+                p.readinessTrackId = msg.trackId || '';
                 p.isAudioLoading = (msg.readiness === 'PREPARING');
                 if (AUDIO_ROUTES.has(msg.audioRoute)) p.audioRoute = msg.audioRoute;
                 this.dispatchLocalPeers();
@@ -667,6 +710,7 @@ export class CloudMesh {
       latencyOffset: 0,
       isAudioLoading: true,
       readiness: 'PREPARING',
+      readinessTrackId: '',
       audioRoute: 'unknown',
       lastSeen: Date.now()
     });
@@ -713,6 +757,7 @@ export class CloudMesh {
           if (msg.peerId && this.localPeersMap.has(msg.peerId)) {
             const p = this.localPeersMap.get(msg.peerId);
             p.readiness = msg.readiness || 'READY';
+            p.readinessTrackId = msg.trackId || '';
             p.isAudioLoading = (msg.readiness === 'PREPARING');
             if (AUDIO_ROUTES.has(msg.audioRoute)) p.audioRoute = msg.audioRoute;
             this.dispatchLocalPeers();
@@ -913,11 +958,12 @@ export class CloudMesh {
             if (existing) {
               p.isAudioLoading = existing.isAudioLoading;
               p.readiness = existing.readiness;
+              p.readinessTrackId = existing.readinessTrackId || p.readinessTrackId || '';
               p.loadingStatus = existing.loadingStatus;
               p.audioRoute = existing.audioRoute || p.audioRoute || 'unknown';
             }
           }
-          if (!existing || existing.role !== p.role || existing.isAudioLoading !== p.isAudioLoading || existing.readiness !== p.readiness || existing.audioRoute !== p.audioRoute || existing.volume !== p.volume || existing.isHost !== p.isHost || existing.deviceName !== p.deviceName) {
+          if (!existing || existing.role !== p.role || existing.isAudioLoading !== p.isAudioLoading || existing.readiness !== p.readiness || existing.readinessTrackId !== p.readinessTrackId || existing.audioRoute !== p.audioRoute || existing.volume !== p.volume || existing.isHost !== p.isHost || existing.deviceName !== p.deviceName) {
             peersChanged = true;
           }
           this.localPeersMap.set(p.id, p);
@@ -1058,7 +1104,6 @@ export class CloudMesh {
       if (track.name) this.localAudioBufferCache.set(track.name, cached);
       this.updateLoadingState(false, 'Siap');
       this.audioRouteByTrack.set(trackKey, 'cache');
-      this.broadcastReadiness('READY', trackId, 'cache');
       this.onEvent('BINARY_AUDIO_RECEIVED', { arrayBuffer: cached, trackName: track.name, trackId: track.id });
       return;
     }
@@ -1395,8 +1440,34 @@ export class CloudMesh {
         return false;
       }
       this.applyCanonicalQueue(data.queue, data.queueRevision);
+      if (data.track) {
+        if (autoplay && youtubeVideoId(data.track)) {
+          this.onEvent('PLAYBACK_SYNC_ERROR', { action: 'readiness', message: 'YouTube metadata tidak bisa diputar di room. Tambahkan file audio atau audio link.' });
+          return false;
+        }
+        this.lastKnownTrack = data.track;
+        const cachedBuffer = this.localAudioBufferCache.get(data.track.id);
+        if (cachedBuffer && data.track.audioUrl) {
+          this.localAudioBufferCache.set(data.track.audioUrl, cachedBuffer);
+          this.onEvent('BINARY_AUDIO_RECEIVED', { arrayBuffer: cachedBuffer, trackName: data.track.name, trackId: data.track.id });
+        }
+        this.isPaused = !autoplay;
+        this.lastKnownOffsetSec = 0;
+        this.lastKnownState = autoplay ? null : 'PAUSED';
+        this.onEvent('TRACK_METADATA', data.track);
+        this.loadTrackBuffer(data.track);
+        this.publishMqtt(this.roomTopic, { type: 'TRACK_METADATA', metadata: data.track });
+        this.broadcastDataChannelMessage({ type: 'TRACK_METADATA', metadata: data.track });
+      }
       if (autoplay && data.track) {
-        const targetServerTime = this.serverTimeNow() + 800;
+        const readiness = await this.waitForTrackReadiness(data.track.id);
+        if (!readiness.ready) {
+          this.isPaused = true;
+          this.lastKnownState = 'PAUSED';
+          this.onEvent('PLAYBACK_SYNC_ERROR', { action: 'readiness', pendingPeerIds: readiness.pendingPeerIds, message: 'Audio belum siap di perangkat ini. Coba putar lagi.' });
+          return false;
+        }
+        const targetServerTime = this.serverTimeNow() + this.getPlaybackStartLeadMs();
         try {
           const response = await fetchQueueMutation('/api/room?action=play', {
             method: 'POST',
@@ -1419,21 +1490,9 @@ export class CloudMesh {
         data.targetServerTime = targetServerTime;
       }
       if (data.track) {
-        this.lastKnownTrack = data.track;
-        const cachedBuffer = this.localAudioBufferCache.get(data.track.id);
-        if (cachedBuffer && data.track.audioUrl) {
-          this.localAudioBufferCache.set(data.track.audioUrl, cachedBuffer);
-          this.onEvent('BINARY_AUDIO_RECEIVED', { arrayBuffer: cachedBuffer, trackName: data.track.name, trackId: data.track.id });
-        }
-        this.isPaused = !autoplay;
-        this.lastKnownOffsetSec = 0;
-        this.lastKnownState = autoplay ? (data.targetServerTime || this.serverTimeNow() + 800) : 'PAUSED';
-        this.onEvent('TRACK_METADATA', data.track);
-        this.loadTrackBuffer(data.track);
-        this.publishMqtt(this.roomTopic, { type: 'TRACK_METADATA', metadata: data.track });
-        this.broadcastDataChannelMessage({ type: 'TRACK_METADATA', metadata: data.track });
-
         if (autoplay) {
+          this.isPaused = false;
+          this.lastKnownState = data.targetServerTime;
           const payload = {
             targetServerTime: this.lastKnownState,
             startOffsetSec: data.startOffsetSec || 0,
@@ -1444,6 +1503,8 @@ export class CloudMesh {
           this.broadcastDataChannelMessage({ type: 'SCHEDULED_PLAY', ...payload });
           this.broadcastChannel?.postMessage({ type: 'SCHEDULED_PLAY', payload });
         } else {
+          this.isPaused = true;
+          this.lastKnownState = 'PAUSED';
           this.onEvent('PAUSED', { currentOffsetSec: 0 });
           this.broadcastChannel?.postMessage({ type: 'PAUSED', payload: { currentOffsetSec: 0 } });
           this.publishMqtt(this.roomTopic, { type: 'PAUSED', payload: { currentOffsetSec: 0 } });
@@ -1769,7 +1830,7 @@ export class CloudMesh {
       const res = await fetchQueueMutation('/api/room?action=next_track', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ roomId: this.roomId, peerId: this.peerId, hostToken: this.hostToken, clientMutationId, expectedQueueRevision: this.queueRevision, automatic, preparedTrackId: preparedTrackId || undefined })
+        body: JSON.stringify({ roomId: this.roomId, peerId: this.peerId, hostToken: this.hostToken, clientMutationId, expectedQueueRevision: this.queueRevision, automatic, preparedTrackId: preparedTrackId || undefined, targetServerTime: this.serverTimeNow() + this.getPlaybackStartLeadMs() })
       });
       const data = await res.json();
       const queueSnapshotCurrent = this.rememberQueueRevision(data, this.roomId);
@@ -1796,7 +1857,7 @@ export class CloudMesh {
         this.broadcastDataChannelMessage({ type: 'TRACK_METADATA', metadata: data.track });
         if (data.state === 'PLAYING') {
           const payload = {
-            targetServerTime: data.targetServerTime || this.serverTimeNow() + 800,
+            targetServerTime: data.targetServerTime || this.serverTimeNow() + this.getPlaybackStartLeadMs(),
             startOffsetSec: data.startOffsetSec || 0,
             track: data.track
           };
@@ -1836,10 +1897,18 @@ export class CloudMesh {
   async prevTrack() {
     if (!this.isHost) return;
     try {
+      const queueBeforeAdvance = this.lastKnownQueue || [];
+      const activeItem = queueBeforeAdvance.find(item => queueItemKey(item) === queueItemKey(this.lastKnownTrack));
+      const activeIndex = activeItem ? queueBeforeAdvance.indexOf(activeItem) : 0;
+      const previousTrack = queueBeforeAdvance[activeIndex > 0 ? activeIndex - 1 : queueBeforeAdvance.length - 1];
+      if (previousTrack && !await this.prepareTrackForRoom(previousTrack)) {
+        this.onEvent('PLAYBACK_SYNC_ERROR', { action: 'readiness', message: 'Audio sebelumnya belum siap di perangkat ini.' });
+        return false;
+      }
       const res = await fetch('/api/room?action=prev_track', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ roomId: this.roomId, peerId: this.peerId, hostToken: this.hostToken })
+        body: JSON.stringify({ roomId: this.roomId, peerId: this.peerId, hostToken: this.hostToken, targetServerTime: this.serverTimeNow() + this.getPlaybackStartLeadMs() })
       });
       const data = await res.json();
       const queueSnapshotCurrent = this.rememberQueueRevision(data, this.roomId);
@@ -1853,7 +1922,7 @@ export class CloudMesh {
         this.broadcastDataChannelMessage({ type: 'TRACK_METADATA', metadata: data.track });
         if (data.state === 'PLAYING') {
           const payload = {
-            targetServerTime: data.targetServerTime || this.serverTimeNow() + 800,
+            targetServerTime: data.targetServerTime || this.serverTimeNow() + this.getPlaybackStartLeadMs(),
             startOffsetSec: data.startOffsetSec || 0,
             track: data.track
           };
@@ -2079,7 +2148,6 @@ export class CloudMesh {
       this.currentFetchingTrackKey = null;
       this.pendingTrackBufferRequest = null;
       this.updateLoadingState(false, 'Siap');
-      this.broadcastReadiness('READY', trackId, audioRoute);
       this.onEvent('AUDIO_TRANSFER_PROGRESS', { pct: 100, status: 'Audio siap!' });
       this.onEvent('BINARY_AUDIO_RECEIVED', { arrayBuffer, trackName, trackId });
     } catch (err) {
@@ -2111,6 +2179,7 @@ export class CloudMesh {
     const me = this.localPeersMap.get(this.peerId);
     if (me) {
       me.readiness = readiness;
+      me.readinessTrackId = trackId;
       me.isAudioLoading = readiness === 'PREPARING';
       me.loadingStatus = readiness === 'PREPARING' ? 'Menyiapkan audio…' : readiness.toLowerCase();
       if (AUDIO_ROUTES.has(audioRoute)) me.audioRoute = audioRoute;
@@ -2150,8 +2219,11 @@ export class CloudMesh {
     if (trackPayload) {
       const videoId = youtubeVideoId(trackPayload);
       if (videoId) {
-        trackPayload.sourceType = 'youtube';
-        trackPayload.sourceId = videoId;
+        this.onEvent('PLAYBACK_SYNC_ERROR', {
+          action: 'play',
+          message: 'Sumber YouTube tidak dapat disinkronkan sebagai audio room. Pilih file audio yang didukung.'
+        });
+        return false;
       }
     }
 
@@ -2520,6 +2592,7 @@ export class CloudMesh {
             if (msg.peerId && this.localPeersMap.has(msg.peerId)) {
               const p = this.localPeersMap.get(msg.peerId);
               p.readiness = msg.readiness || 'READY';
+              p.readinessTrackId = msg.trackId || '';
               p.isAudioLoading = (msg.readiness === 'PREPARING');
               if (AUDIO_ROUTES.has(msg.audioRoute)) p.audioRoute = msg.audioRoute;
               this.dispatchLocalPeers();
@@ -2611,7 +2684,6 @@ export class CloudMesh {
                 this.currentFetchingTrackKey = null;
                 this.pendingTrackBufferRequest = null;
                 this.updateLoadingState(false, 'Siap');
-                this.broadcastReadiness('READY', trackId, this.audioRouteByTrack.get(trackKey) || 'cache');
                 this.onEvent('AUDIO_TRANSFER_PROGRESS', { pct: 100, status: 'Audio siap!' });
               }
               return;
@@ -2622,7 +2694,6 @@ export class CloudMesh {
               this.currentFetchingTrackKey = null;
               this.pendingTrackBufferRequest = null;
               this.updateLoadingState(false, 'Siap');
-              this.broadcastReadiness('READY', trackId, 'p2p');
               this.onEvent('AUDIO_TRANSFER_PROGRESS', { pct: 100, status: 'Audio P2P Siap!' });
               this.onEvent('BINARY_AUDIO_RECEIVED', {
                 arrayBuffer: completeBuffer.buffer,

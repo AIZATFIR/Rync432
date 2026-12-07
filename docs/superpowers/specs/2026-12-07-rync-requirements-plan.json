@@ -1,0 +1,453 @@
+{
+  "document": {
+    "title": "Rync Player and Listen Together Rebuild",
+    "version": 2,
+    "date": "2026-12-08",
+    "status": "implemented-local-verification-pending-provider-runtime-and-device-matrix",
+    "prd": "docs/superpowers/specs/2026-12-07-rync-rebuild-prd.md",
+    "plan": "docs/superpowers/plans/2026-12-07-rync-player-rebuild.md"
+  },
+  "product": {
+    "promise": "Play music alone or with friends. Rync tells you what is ready, what is playing and what needs attention.",
+    "principles": [
+      "music content leads; UI chrome stays quiet",
+      "one player and queue for solo and room",
+      "guest-first room participation",
+      "immediate user feedback and visible network confirmation",
+      "honest, measured sync claims",
+      "only real content and working actions",
+      "monochrome ink/paper with restrained Rock Blue/Venice Blue accents"
+    ],
+    "references": [
+      "https://github.com/ayashiiiyo/kuro",
+      "https://github.com/MetrolistGroup/Metrolist"
+    ]
+  },
+  "architecture": {
+    "frontend": [
+      "React",
+      "TypeScript",
+      "Vite",
+      "Tailwind CSS",
+      "shadcn/ui",
+      "Radix UI"
+    ],
+    "existing_system_to_preserve_initially": [
+      "Node.js application/server",
+      "WebSocket room control plane and room manager",
+      "AudioEngine and ClockSync",
+      "CloudMesh WebRTC and bounded relay paths",
+      "source adapters and existing API contracts"
+    ],
+    "authority": "single typed player controller; server-authoritative room snapshot and queue revision",
+    "room_media": "host-to-peer WebRTC for eligible authorized audio; bounded relay fallback; readiness is independent per peer",
+    "youtube": "metadata/discovery only in shared room; no extraction, audio download, or iframe presented as synchronized audio"
+  },
+  "runtime_contract": {
+    "room_readiness": {
+      "host_decode_timeout_ms": 3000,
+      "peer_readiness_grace_after_host_ready_ms": 200,
+      "readiness_identity": [
+        "trackId",
+        "peerId"
+      ],
+      "stale_track_readiness": "ignored"
+    },
+    "scheduled_start": {
+      "lead_formula_ms": "clamp(2 * measured_clock_rtt_ms + 500, 800, 3000)",
+      "server_acceptance_window_ms": [
+        200,
+        5000
+      ],
+      "invalid_or_expired_target_fallback_ms": 800,
+      "audio_clock": "Web Audio buffer scheduling after decode; server time supplies the shared target"
+    },
+    "provider": {
+      "youtube_data_api_key_required_for": [
+        "search",
+        "Indonesia popular chart"
+      ],
+      "missing_key": "show provider-not-configured state; never synthesize catalog entries"
+    }
+  },
+  "ui_state_contract": [
+    {
+      "surface": "landing/guest",
+      "before": "explain Rync and guest entry",
+      "waiting": "show consent only when absent or stale",
+      "ready": "enter player without login",
+      "error": "show actionable boot or storage error"
+    },
+    {
+      "surface": "home",
+      "empty": "search/import actions; no fabricated songs",
+      "loading": "chart loading state",
+      "ready": "actual recent/liked/local/playlist data; For You ranks by locally recognized artist affinity and interleaves distinct artists; duplicate chart entries are removed; Trending keeps provider order; category filters use title/channel cues",
+      "error": "name provider configuration/quota/network issue; local player remains available",
+      "reload": "rehydrate local data and reuse provider cache"
+    },
+    {
+      "surface": "search",
+      "empty": "search field and source limits",
+      "loading": "debounce and cancel stale request",
+      "ready": "playable local library matches appear before provider completion with Play/Queue actions; YouTube metadata stays a source link",
+      "error": "preserve query and show retry/provider state"
+    },
+    {
+      "surface": "queue",
+      "empty": "current/upcoming distinction with search/import CTA",
+      "pending": "show mutation state",
+      "ready": "canonical room revision or local solo queue",
+      "conflict": "resnapshot without resurrecting removed items"
+    },
+    {
+      "surface": "listen-together",
+      "empty": "create/join as guest",
+      "waiting": "connection and per-peer audio readiness",
+      "ready": "schedule with ready devices; slow peer does not block indefinitely",
+      "reloaded": "rejoin from authoritative snapshot",
+      "error": "bounded P2P/relay failure with actionable state"
+    }
+  ],
+  "acceptance_targets": [
+    {
+      "id": "G1",
+      "metric": "primary screens work at 320-1920px without horizontal overflow",
+      "target": "0 overflow and all main actions reachable"
+    },
+    {
+      "id": "G2",
+      "metric": "local transport/queue feedback",
+      "target": "<=100ms"
+    },
+    {
+      "id": "G3",
+      "metric": "queue convergence after server ACK",
+      "target": "p95 <= 1s"
+    },
+    {
+      "id": "G4",
+      "metric": "healthy network join to room snapshot",
+      "target": "p95 <= 3s"
+    },
+    {
+      "id": "G5",
+      "metric": "2-5 device same-Wi-Fi wired/built-in audio start skew",
+      "target": "p95 <= 100ms after >=20 runs per matrix cell; publish sample conditions"
+    },
+    {
+      "id": "G6",
+      "metric": "source preparation/P2P fallback",
+      "target": "bounded timeout; no indefinite wait"
+    },
+    {
+      "id": "G7",
+      "metric": "room recovery after healthy network returns",
+      "target": "<=10s to snapshot or actionable terminal error"
+    },
+    {
+      "id": "G8",
+      "metric": "Vite production build served by existing deployment contract",
+      "target": "build and production smoke pass"
+    },
+    {
+      "id": "G9",
+      "metric": "accessibility",
+      "target": "keyboard path, visible focus, AA text contrast, reduced motion, 44px targets, 200% zoom"
+    },
+    {
+      "id": "G10",
+      "metric": "Home data integrity",
+      "target": "real user/provider data or useful empty state; no fixed fake catalog"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "FR-01",
+      "priority": "P0",
+      "area": "player",
+      "requirement": "Typed single source of truth for track, queue, transport, source capability/readiness and position.",
+      "status": "partial",
+      "gap": "PlayerSnapshot now carries typed source capability for the current item and every queue item, contextualized as room-shared vs device-only. UIManager/AudioEngine/CloudMesh still own authoritative state; per-track readiness and route remain separate legacy state.",
+      "verification": [
+        "player snapshot capability tests for solo, shared local file and YouTube metadata",
+        "controller command delegation tests",
+        "desktop/mobile queue E2E pending"
+      ]
+    },
+    {
+      "id": "FR-02",
+      "priority": "P0",
+      "area": "player",
+      "requirement": "Play/pause, previous/next, seek, local volume, repeat/shuffle, like, queue, expand Now Playing; no dead control.",
+      "verification": [
+        "455 unit tests",
+        "expanded Now Playing, queue, repeat/shuffle desktop/mobile e2e"
+      ]
+    },
+    {
+      "id": "FR-03",
+      "priority": "P0",
+      "area": "home",
+      "requirement": "Real recent/liked/playlist/provider data only; For You ranks chart by recognized artist affinity and interleaves artists; duplicate chart entries are removed; Trending preserves source order; category chips filter real chart rows by title/channel cues; empty state for new users.",
+      "status": "implemented-local",
+      "verification": [
+        "home discovery unit tests including repeated-artist interleaving/dedup",
+        "desktop and mobile Home filter browser test",
+        "browser inspection pending"
+      ]
+    },
+    {
+      "id": "FR-04",
+      "priority": "P0",
+      "area": "search",
+      "requirement": "Debounced/cancellable search with recent queries, stable results and typed error states.",
+      "status": "partial",
+      "gap": "Recent-query chips, immediate local playable matches, source-aware actions and provider retry states are implemented; provider-backed result/error-state matrix still needs live verification.",
+      "verification": [
+        "recent query selection and clear browser test",
+        "existing abort/stale-request code"
+      ]
+    },
+    {
+      "id": "FR-05",
+      "priority": "P0",
+      "area": "sources",
+      "requirement": "Expose solo, room-audio, metadata-only or unsupported capability before playback.",
+      "status": "partial",
+      "gap": "Shared classifier now drives Search gating, current-track snapshots, and queue-item snapshots. Capability describes source eligibility; per-peer readiness/route is not yet a unified typed source state.",
+      "verification": [
+        "sourceCapability context tests",
+        "playerSnapshot solo/room queue capability tests",
+        "room queue UI browser flow pending"
+      ]
+    },
+    {
+      "id": "FR-06",
+      "priority": "P0",
+      "area": "library",
+      "requirement": "Local likes/playlists/history/uploads persist on same browser profile; CRUD/reorder/play supported.",
+      "verification": [
+        "persistence tests",
+        "reload browser flow"
+      ]
+    },
+    {
+      "id": "FR-07",
+      "priority": "P0",
+      "area": "queue",
+      "requirement": "Optimistic add/reorder/remove with mutation IDs, revisions, undo and keyboard alternative.",
+      "status": "partial",
+      "gap": "Add, remove and reorder now expose pending/acknowledgement state; per-item undo restores solo and room items through the existing revisioned API. Latest flows have targeted unit tests, but latest UI changes need E2E coverage and concurrent multi-device conflict behavior still needs verification.",
+      "verification": [
+        "duplicate/conflict/gap tests",
+        "queue clear and per-item undo tests",
+        "room queue mutation and undo browser test",
+        "concurrent room tests"
+      ]
+    },
+    {
+      "id": "FR-08",
+      "priority": "P0",
+      "area": "layout",
+      "requirement": "Persistent player, responsive navigation and queue panel/sheet.",
+      "status": "implemented-local",
+      "verification": [
+        "desktop and Pixel 7 Playwright at 320/768/1280/1920 px; no overflow",
+        "44px visible touch-target scan across primary screens"
+      ]
+    },
+    {
+      "id": "FR-09",
+      "priority": "P0",
+      "area": "design",
+      "requirement": "Dark/light monochrome with restrained Rock Blue/Venice Blue; no green or neon glow.",
+      "verification": [
+        "theme token assertions",
+        "browser theme inspection"
+      ]
+    },
+    {
+      "id": "FR-10",
+      "priority": "P0",
+      "area": "frontend",
+      "requirement": "Vite React TS app uses code-owned shadcn/ui primitives with Tailwind tokens.",
+      "verification": [
+        "production build",
+        "component source inspection"
+      ]
+    },
+    {
+      "id": "FR-11",
+      "priority": "P0",
+      "area": "visual",
+      "requirement": "Music content leads; remove fake stats, generic repeated sample cards and decorative dead controls.",
+      "verification": [
+        "screen review against PRD"
+      ]
+    },
+    {
+      "id": "FR-12",
+      "priority": "P0",
+      "area": "accessibility",
+      "requirement": "Keyboard/touch/zoom/reduced-motion/contrast support.",
+      "status": "partial",
+      "gap": "Core phone touch targets, native keyboard controls, and reduced-motion CSS exist. Dark/light text token contrast is automatically checked at WCAG AA; 200% zoom and full visual/browser accessibility review remain unverified.",
+      "verification": [
+        "frontend theme contrast tests",
+        "touch-target and viewport e2e",
+        "200% zoom and full browser accessibility checklist pending"
+      ]
+    },
+    {
+      "id": "FR-13",
+      "priority": "P0",
+      "area": "room",
+      "requirement": "Anonymous create/join via URL/code; authentication optional.",
+      "verification": [
+        "guest create/join test"
+      ]
+    },
+    {
+      "id": "FR-14",
+      "priority": "P0",
+      "area": "room",
+      "requirement": "One authority and server-authoritative revisioned snapshot; retain current WebSocket protocol initially.",
+      "verification": [
+        "room manager protocol tests"
+      ]
+    },
+    {
+      "id": "FR-15",
+      "priority": "P0",
+      "area": "room",
+      "requirement": "Per-peer readiness, bounded wait and explicit proceed-with-ready-peers behavior.",
+      "verification": [
+        "late peer and stalled peer tests"
+      ]
+    },
+    {
+      "id": "FR-16",
+      "priority": "P0",
+      "area": "sync",
+      "requirement": "Prepare eligible audio then schedule future shared server time; select lead from measured RTT/readiness within bounds.",
+      "status": "partial",
+      "gap": "Unit and browser room-flow coverage pass; physical multi-device skew matrix is still required.",
+      "verification": [
+        "fake-clock schedule tests",
+        "2-5 device measurement pending"
+      ]
+    },
+    {
+      "id": "FR-17",
+      "priority": "P0",
+      "area": "room",
+      "requirement": "Late peer joins current snapshot/position without restarting existing peers.",
+      "verification": [
+        "late-join integration scenario"
+      ]
+    },
+    {
+      "id": "FR-18",
+      "priority": "P0",
+      "area": "mesh",
+      "requirement": "Host-to-peer WebRTC with bounded buffers/backpressure and route/readiness reporting.",
+      "verification": [
+        "P2P metrics and dropped-chunk tests"
+      ]
+    },
+    {
+      "id": "FR-19",
+      "priority": "P0",
+      "area": "mesh",
+      "requirement": "Bounded relay fallback or clear terminal error; never infinite wait.",
+      "verification": [
+        "timeout/fallback integration test"
+      ]
+    },
+    {
+      "id": "FR-20",
+      "priority": "P0",
+      "area": "queue",
+      "requirement": "Deduplicate mutations, reject stale revisions and resnapshot on gaps.",
+      "verification": [
+        "duplicate/stale/gap regression tests"
+      ]
+    },
+    {
+      "id": "FR-21",
+      "priority": "P0",
+      "area": "observability",
+      "requirement": "Record timing/outcome only; do not capture queries, titles, invite tokens, raw URLs or audio.",
+      "verification": [
+        "telemetry payload tests"
+      ]
+    },
+    {
+      "id": "FR-22",
+      "priority": "P0",
+      "area": "youtube",
+      "requirement": "No YouTube audio extraction/download; shared room does not use iframe as synchronized audio.",
+      "verification": [
+        "source policy tests",
+        "room UI test"
+      ]
+    },
+    {
+      "id": "FR-23",
+      "priority": "P0",
+      "area": "errors",
+      "requirement": "Typed user-facing errors preserve selected track/query/queue and offer recovery.",
+      "verification": [
+        "error mapping tests"
+      ]
+    }
+  ],
+  "implementation_sequence": [
+    {
+      "phase": "A",
+      "name": "contract and diagnosis",
+      "gate": "tests fail for observed timing/source/readiness/queue defects before fixes; compatibility surface mapped"
+    },
+    {
+      "phase": "B",
+      "name": "frontend foundation",
+      "gate": "React TS Vite Tailwind shadcn builds and serves through current production entry"
+    },
+    {
+      "phase": "C",
+      "name": "music screens",
+      "gate": "Home/Search/Library/Now Playing/Queue functional with actual data and states"
+    },
+    {
+      "phase": "D",
+      "name": "room sync and queue reliability",
+      "gate": "revision/readiness/schedule/reconnect tests pass; run real multi-device measurement"
+    },
+    {
+      "phase": "E",
+      "name": "accessibility and visual verification",
+      "gate": "real browser state matrix and responsive/accessibility checklist pass"
+    },
+    {
+      "phase": "F",
+      "name": "release",
+      "gate": "production smoke, deployment and rollback verified"
+    }
+  ],
+  "non_goals": [
+    "native mobile client in this iteration",
+    "YouTube audio extraction or DRM/access-control bypass",
+    "zero-drift or sub-millisecond universal synchronization promise",
+    "all-to-all media mesh or unlimited room scale",
+    "fake charts, synthetic Home catalog, decorative nonfunctional controls",
+    "mandatory login for guest listening"
+  ],
+  "known_risks": [
+    "current Vite output may conflict with server static root or Vercel configuration",
+    "React migration could duplicate old UI state ownership unless controller boundary is explicit",
+    "browser and output latency vary; Bluetooth/background cohorts need separate measurement",
+    "YouTube Data API quota and permitted playback method must be validated operationally",
+    "existing older planning docs contain unsupported extraction and sub-millisecond claims and are superseded where conflicting"
+  ]
+}
