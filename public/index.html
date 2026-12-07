@@ -14,7 +14,7 @@
   <meta name="apple-mobile-web-app-title" content="Rync432">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <link rel="stylesheet" href="/css/style.css">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><circle cx=%2250%22 cy=%2250%22 r=%2245%22 fill=%22%23d8ff45%22/></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><circle cx=%2250%22 cy=%2250%22 r=%2245%22 fill=%22%23055989%22/></svg>">
   
 </head>
 <body>
@@ -138,15 +138,19 @@
         <div class="home-section-heading home-discovery-heading">
           <div>
             <p class="eyebrow">DARI YOUTUBE</p>
-            <h3 id="homeDiscoveryHeading">Lagi ramai</h3>
+            <h3 id="homeDiscoveryHeading">Untuk kamu</h3>
           </div>
           <button type="button" class="library-action" id="homeDiscoveryRefreshBtn" aria-label="Muat ulang rekomendasi musik">Muat ulang</button>
         </div>
         <div class="home-discovery-filters" role="group" aria-label="Pilih suasana musik">
-          <button type="button" class="home-discovery-filter active" data-home-query="lagu populer Indonesia" aria-pressed="true">Lagi ramai</button>
-          <button type="button" class="home-discovery-filter" data-home-query="K-pop hits" aria-pressed="false">K-pop</button>
-          <button type="button" class="home-discovery-filter" data-home-query="chill songs" aria-pressed="false">Santai</button>
-          <button type="button" class="home-discovery-filter" data-home-query="Indonesian indie music" aria-pressed="false">Indie</button>
+          <button type="button" class="home-discovery-filter active" data-home-query="for-you" aria-pressed="true">Untuk kamu</button>
+          <button type="button" class="home-discovery-filter" data-home-query="lagu populer Indonesia official music video" aria-pressed="false">Lagi ramai</button>
+          <button type="button" class="home-discovery-filter" data-home-query="lagu pop Indonesia official music video" aria-pressed="false">Pop Indonesia</button>
+          <button type="button" class="home-discovery-filter" data-home-query="K-pop official music video" aria-pressed="false">K-pop</button>
+          <button type="button" class="home-discovery-filter" data-home-query="R&amp;B hits music video" aria-pressed="false">R&amp;B</button>
+          <button type="button" class="home-discovery-filter" data-home-query="chill pop official music video" aria-pressed="false">Santai</button>
+          <button type="button" class="home-discovery-filter" data-home-query="Indonesian indie music video" aria-pressed="false">Indie</button>
+          <button type="button" class="home-discovery-filter" data-home-query="rock hits official music video" aria-pressed="false">Rock</button>
         </div>
         <p class="home-discovery-status" id="homeDiscoveryStatus" role="status" aria-live="polite">Memuat rekomendasi…</p>
         <div class="home-discovery-grid" id="homeDiscoveryGrid" aria-busy="true"></div>
@@ -162,6 +166,51 @@
         <div class="home-recent-list" id="homeRecentList"></div>
       </section>
     </main>
+
+    <section class="search-view" id="searchSection" hidden aria-labelledby="sourceSearchHeading">
+      <!-- Source Hub Tabs -->
+      <div class="spotify-card" id="sourceHubSection">
+        <div class="source-search-heading" id="sourceSearchHeading">
+          <p class="eyebrow">MUSIK YANG KAMU CARI</p>
+          <h2>Cari musik</h2>
+          <p>Temukan lagu di YouTube atau masukkan tautan audio langsung.</p>
+        </div>
+        <div class="source-tabs-header">
+          <button class="source-tab-btn active" id="tabBtnYoutube" type="button">YouTube</button>
+          <button class="source-tab-btn" id="tabBtnDirectUrl" type="button">Direct URL</button>
+        </div>
+        <div class="source-tab-content active" id="tabContentYoutube">
+          <div class="yt-stream-box">
+            <div class="spotify-input-wrap">
+              <input type="text" id="ytUrlInput" class="spotify-input" aria-label="Cari lagu YouTube atau tempel tautan" placeholder="Cari lagu atau tautan YouTube" style="flex: 1; font-size: 0.95rem; padding: 10px 14px;">
+              <button class="btn-spotify btn-spotify-primary" id="fetchYtAudioBtn" type="button" style="padding: 10px 18px; font-weight: 700;">Cari</button>
+            </div>
+            <div class="yt-search-recents" id="ytSearchRecents" role="region" aria-label="Pencarian terbaru" style="display: none;"></div>
+            <div class="yt-search-results" id="ytSearchResults" style="display: none;"></div>
+            <div class="preset-chips" style="margin-top: 10px;">
+              <button class="chip-btn" id="ytSampleSynth" type="button">Synthwave</button>
+              <button class="chip-btn" id="ytSampleLofi" type="button">Lofi Beats</button>
+              <button class="chip-btn" id="ytSampleRock" type="button">Acoustic</button>
+            </div>
+          </div>
+        </div>
+        <div class="source-tab-content" id="tabContentDirectUrl" style="display: none;">
+          <div class="yt-stream-box">
+            <div class="spotify-input-wrap">
+              <input type="url" id="directUrlInput" class="spotify-input" aria-label="Tautan audio langsung" placeholder="Paste link audio (MP3 / WAV / FLAC / OGG / stream)..." style="flex: 1;">
+              <button class="btn-spotify btn-spotify-primary" id="fetchDirectUrlBtn" type="button">Load &amp; Sync</button>
+            </div>
+            <div id="directUrlFeedback" class="url-feedback-text" style="display: none;"></div>
+            <div class="preset-chips" style="margin-top: 10px;">
+              <span style="font-size: 0.72rem; color: var(--text-silver); margin-right: 4px; align-self: center;">Contoh:</span>
+              <button class="chip-btn" id="sampleUrlWav" type="button" data-url="/test_music_sample.wav">Acoustic WAV</button>
+              <button class="chip-btn" id="sampleUrlHelix" type="button" data-url="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3">SoundHelix (MP3)</button>
+              <button class="chip-btn" id="sampleUrlSynth" type="button" data-url="synth">Neon Synth</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <!-- Landing / Room Select (Hero) -->
     <section class="spotify-card hero-centered-card" id="roomHeroSection" hidden>
@@ -390,52 +439,7 @@
             </div>
           </div>
 
-          <!-- Source Hub Tabs -->
-          <div class="spotify-card" id="sourceHubSection">
-            <div class="source-tabs-header">
-              <button class="source-tab-btn active" id="tabBtnYoutube">YouTube</button>
-              <button class="source-tab-btn" id="tabBtnDirectUrl">Direct URL</button>
-            </div>
 
-            <!-- Tab: YouTube Search & Stream (Default prominent) -->
-            <div class="source-tab-content active" id="tabContentYoutube">
-              <div class="yt-stream-box">
-                <div class="spotify-input-wrap">
-                  <input type="text" id="ytUrlInput" class="spotify-input" aria-label="Cari lagu YouTube atau tempel tautan" placeholder="Cari lagu atau tautan YouTube" style="flex: 1; font-size: 0.95rem; padding: 10px 14px;">
-                  <button class="btn-spotify btn-spotify-primary" id="fetchYtAudioBtn" style="padding: 10px 18px; font-weight: 700;">Cari</button>
-                </div>
-
-                <div class="yt-search-recents" id="ytSearchRecents" role="region" aria-label="Pencarian terbaru" style="display: none;"></div>
-                <!-- Live Search Results Dropdown/List -->
-                <div class="yt-search-results" id="ytSearchResults" style="display: none;"></div>
-
-                <div class="preset-chips" style="margin-top: 10px;">
-                  <button class="chip-btn" id="ytSampleSynth">Synthwave</button>
-                  <button class="chip-btn" id="ytSampleLofi">Lofi Beats</button>
-                  <button class="chip-btn" id="ytSampleRock">Acoustic</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Tab: Direct URL -->
-            <div class="source-tab-content" id="tabContentDirectUrl" style="display: none;">
-              <div class="yt-stream-box">
-                <div class="spotify-input-wrap">
-                  <input type="url" id="directUrlInput" class="spotify-input" aria-label="Tautan audio langsung" placeholder="Paste link audio (MP3 / WAV / FLAC / OGG / stream)..." style="flex: 1;">
-                  <button class="btn-spotify btn-spotify-primary" id="fetchDirectUrlBtn">Load & Sync</button>
-                </div>
-                <div id="directUrlFeedback" class="url-feedback-text" style="display: none;"></div>
-
-                <div class="preset-chips" style="margin-top: 10px;">
-                  <span style="font-size: 0.72rem; color: var(--text-silver); margin-right: 4px; align-self: center;">Contoh:</span>
-                  <button class="chip-btn" id="sampleUrlWav" data-url="/test_music_sample.wav">Acoustic WAV</button>
-                  <button class="chip-btn" id="sampleUrlHelix" data-url="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3">SoundHelix (MP3)</button>
-                  <button class="chip-btn" id="sampleUrlSynth" data-url="synth">Neon Synth</button>
-                </div>
-              </div>
-            </div>
-
-          </div>
 
         </div>
 
@@ -524,7 +528,7 @@
       <div class="settings-box">
         <div style="display: flex; justify-content: space-between; font-size: 0.8rem; font-weight: 700; color: var(--text-base); margin-bottom: 6px;">
           <span>Volume Speaker:</span>
-          <span id="modalVolumeText" style="color: var(--spotify-green);">100%</span>
+          <span id="modalVolumeText" style="color: var(--rync-accent);">100%</span>
         </div>
         <input type="range" class="range-slider" id="modalDeviceVolume" aria-label="Volume speaker yang dipilih" min="0" max="1" step="0.05" value="1">
       </div>
@@ -612,7 +616,7 @@
 
         <div id="authLoggedInView" style="display: none; align-items: center; justify-content: space-between;">
           <div style="display: flex; align-items: center; gap: 10px;">
-            <img id="userModalAvatar" src="" alt="Avatar" style="width: 38px; height: 38px; border-radius: 50%; border: 2px solid var(--spotify-green);">
+            <img id="userModalAvatar" src="" alt="Avatar" style="width: 38px; height: 38px; border-radius: 50%; border: 2px solid var(--rync-accent);">
             <div>
               <div id="userModalName" style="font-weight: 700; font-size: 0.9rem; color: var(--text-base);">User</div>
               <div id="userModalEmail" style="font-size: 0.72rem; color: var(--text-silver);">email@gmail.com</div>
@@ -639,7 +643,7 @@
       <details class="spotify-card audio-tuning-card" id="audioTuningSection">
         <summary class="audio-tuning-summary">
           <span>Audio &amp; sinkronisasi</span>
-          <span id="activeEqNameTag" style="font-size: 0.72rem; color: var(--spotify-green); font-weight: 700;">Studio Master</span>
+          <span id="activeEqNameTag" style="font-size: 0.72rem; color: var(--rync-accent); font-weight: 700;">Studio Master</span>
         </summary>
         <div style="margin-bottom: 14px;">
           <div style="font-size: 0.74rem; color: var(--text-silver); font-weight: 600; margin-bottom: 6px;">Equalizer</div>

@@ -45,15 +45,23 @@ export class Visualizer {
     this.animationId = requestAnimationFrame(() => this.render());
     this.audioEngine.getFrequencyData(this.freqData);
 
+    const rootStyle = typeof globalThis.getComputedStyle === 'function' && globalThis.document?.documentElement
+      ? globalThis.getComputedStyle(globalThis.document.documentElement)
+      : null;
+    const color = (name, fallback) => rootStyle?.getPropertyValue(name).trim() || fallback;
+    const rockBlue = color('--rync-rock-blue', '#9eb1cd');
+    const accent = color('--rync-accent', '#055989');
+    const visualizerEdge = color('--visualizer-edge', '#101318');
+
     // 1. Center subtle baseline
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+    ctx.strokeStyle = color('--visualizer-baseline', 'rgba(247, 249, 252, 0.08)');
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, height / 2);
     ctx.lineTo(width, height / 2);
     ctx.stroke();
 
-    // 2. Spotify Green Frequency Spectrum Bars
+    // 2. Rync blue frequency spectrum bars
     const barCount = 54;
     const barWidth = (width / barCount) * 0.65;
     const gap = (width / barCount) * 0.35;
@@ -67,11 +75,11 @@ export class Visualizer {
       const x = i * (barWidth + gap) + gap / 2;
       const y = height - barHeight;
 
-      // Spotify Green Gradient
+      // Blue-to-dark gradient ties the spectrum to the active theme.
       const gradient = ctx.createLinearGradient(0, y, 0, height);
-      gradient.addColorStop(0, '#d8ff45');
-      gradient.addColorStop(0.6, '#a9c63b');
-      gradient.addColorStop(1, '#181818');
+      gradient.addColorStop(0, rockBlue);
+      gradient.addColorStop(0.6, accent);
+      gradient.addColorStop(1, visualizerEdge);
 
       ctx.fillStyle = gradient;
       ctx.beginPath();
@@ -86,7 +94,7 @@ export class Visualizer {
     }
 
     // 3. Central Harmonic Phase Line
-    ctx.strokeStyle = 'rgba(216, 255, 69, 0.85)';
+    ctx.strokeStyle = accent;
     ctx.lineWidth = 2;
     ctx.beginPath();
 

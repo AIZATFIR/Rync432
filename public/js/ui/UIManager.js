@@ -84,7 +84,7 @@ export class UIManager {
     this.homeDiscoveryController = null;
     this.homeDiscoverySequence = 0;
     this.homeDiscoveryLoaded = false;
-    this.homeDiscoveryQuery = 'lagu populer Indonesia';
+    this.homeDiscoveryQuery = '';
     this.youtubeSearchDebounce = null;
     this.youtubeSearchSequence = 0;
     this.youtubeSearchCache = new Map();
@@ -109,9 +109,9 @@ export class UIManager {
       roomHeroSection: document.getElementById('roomHeroSection'),
       activeRoomSection: document.getElementById('activeRoomSection'),
       librarySection: document.getElementById('librarySection'),
+      searchSection: document.getElementById('searchSection'),
       homeDashboard: document.getElementById('homeDashboard'),
       sourceHubSection: document.getElementById('sourceHubSection'),
-      sourceSearchSection: document.getElementById('sourceSearchSection'),
       audioTuningSection: document.getElementById('audioTuningSection'),
       navHomeBtn: document.getElementById('navHomeBtn'),
       navSearchBtn: document.getElementById('navSearchBtn'),
@@ -372,7 +372,7 @@ export class UIManager {
       });
       const title = button.textContent.trim();
       if (this.elements.homeDiscoveryHeading) this.elements.homeDiscoveryHeading.textContent = title;
-      this.loadHomeDiscovery(query);
+      this.loadHomeDiscovery(query === 'for-you' ? '' : query);
     }));
     elements.listenTogetherBtn?.addEventListener('click', () => this.setView('room'));
     elements.miniPlayerOpenBtn?.addEventListener('click', () => this.openNowPlaying());
@@ -1411,7 +1411,7 @@ export class UIManager {
           try {
             const addedItem = await this.addYoutubeTrackToQueue(itemUrl, itemTitle, itemArtist, item.duration, thumbSrc, queueItemId, item.apiDataFetchedAt);
             queueBtn.textContent = '✓ Ditambah';
-            queueBtn.style.backgroundColor = 'var(--spotify-green)';
+            queueBtn.style.backgroundColor = 'var(--rync-accent)';
             queueBtn.style.color = '#000';
             const waitForAck = this.app?.socketClient?.cloudMesh?.waitForQueueItemAcknowledgement;
             if (waitForAck && this.app.socketClient.roomId) {
@@ -1799,10 +1799,10 @@ export class UIManager {
       `;
       const position = div.querySelector('.queue-item-position');
       position.textContent = isCurrent ? '▶' : String(index + 1);
-      position.style.color = isCurrent ? 'var(--spotify-green)' : 'var(--text-silver)';
+      position.style.color = isCurrent ? 'var(--rync-accent)' : 'var(--text-silver)';
       const title = div.querySelector('.queue-item-title');
       title.textContent = item.name || 'Untitled';
-      title.style.color = isCurrent ? 'var(--spotify-green)' : 'var(--text-base)';
+      title.style.color = isCurrent ? 'var(--rync-accent)' : 'var(--text-base)';
       div.querySelector('.queue-item-meta').textContent = `${item.artist || 'Artist'} • ${this.formatTime(item.duration)} • Oleh ${item.addedBy || 'Member'}`;
 
       const menuBtn = div.querySelector('.queue-menu-btn');
@@ -2071,13 +2071,13 @@ export class UIManager {
         if (currentUser.avatar) {
           elements.userAvatarContainer.innerHTML = `<img src="${currentUser.avatar}" alt="Avatar" style="width:100%;height:100%;object-fit:cover;">`;
         } else {
-          elements.userAvatarContainer.innerHTML = `<span style="font-weight:700;color:var(--spotify-green);font-size:0.75rem;">${currentUser.name ? currentUser.name.charAt(0) : 'U'}</span>`;
+          elements.userAvatarContainer.innerHTML = `<span style="font-weight:700;color:var(--rync-accent);font-size:0.75rem;">${currentUser.name ? currentUser.name.charAt(0) : 'U'}</span>`;
         }
       }
       
       if (elements.authLoggedOutView) elements.authLoggedOutView.style.display = 'none';
       if (elements.authLoggedInView) elements.authLoggedInView.style.display = 'flex';
-      if (elements.userModalAvatar) elements.userModalAvatar.src = currentUser.avatar || 'data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><circle cx=%2250%22 cy=%2250%22 r=%2245%22 fill=%22%231ed760%22/></svg>';
+      if (elements.userModalAvatar) elements.userModalAvatar.src = currentUser.avatar || 'data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><circle cx=%2250%22 cy=%2250%22 r=%2245%22 fill=%22%23055989%22/></svg>';
       if (elements.userModalName) elements.userModalName.innerText = currentUser.name || 'Google User';
       if (elements.userModalEmail) elements.userModalEmail.innerText = currentUser.email || '';
     } else {
@@ -2519,7 +2519,7 @@ export class UIManager {
     const showSearch = view === 'search';
     const showPlayer = view === 'player';
     const showRoom = view === 'room' && hasRoom;
-    const activePlayerView = showPlayer || showSearch || showRoom;
+    const activePlayerView = showPlayer || showRoom;
     const youtubePlayerVisible = showPlayer || showRoom;
 
     if (!youtubePlayerVisible && this.currentTrack?.sourceType === 'youtube' && this.isPlayingState) {
@@ -2529,9 +2529,9 @@ export class UIManager {
     }
 
     if (this.elements.homeDashboard) this.elements.homeDashboard.hidden = !showHome;
+    if (this.elements.searchSection) this.elements.searchSection.hidden = !showSearch;
     if (this.elements.activeRoomSection) {
       this.elements.activeRoomSection.style.display = activePlayerView ? 'flex' : 'none';
-      this.elements.activeRoomSection.classList.toggle('search-mode', showSearch);
       this.elements.activeRoomSection.classList.toggle('player-mode', showPlayer);
     }
     if (this.elements.miniPlayerBar) {
@@ -2543,10 +2543,7 @@ export class UIManager {
       this.elements.roomHeroSection.style.display = showRoomSetup ? 'block' : 'none';
     }
     if (this.elements.librarySection) this.elements.librarySection.hidden = !showLibrary;
-    if (this.elements.sourceHubSection) {
-      this.elements.sourceHubSection.style.display = showSearch ? 'none' : '';
-    }
-    if (this.elements.sourceSearchSection) this.elements.sourceSearchSection.style.display = showSearch ? '' : 'none';
+    if (this.elements.sourceHubSection) this.elements.sourceHubSection.style.display = '';
     if (this.elements.queueCardSection) this.elements.queueCardSection.style.display = showSearch ? 'none' : '';
 
     const navButtons = [
@@ -2596,7 +2593,6 @@ export class UIManager {
     }
     this.nowPlayingViewStyles = {
       sourceHub: this.elements.sourceHubSection?.style.display,
-      sourceSearch: this.elements.sourceSearchSection?.style.display,
       queue: this.elements.queueCardSection?.style.display
     };
     document.body.classList.add('now-playing-open');
@@ -2619,7 +2615,6 @@ export class UIManager {
     this.elements.miniPlayerOpenBtn?.setAttribute('aria-expanded', 'false');
     if (this.nowPlayingViewStyles) {
       if (this.elements.sourceHubSection) this.elements.sourceHubSection.style.display = this.nowPlayingViewStyles.sourceHub;
-      if (this.elements.sourceSearchSection) this.elements.sourceSearchSection.style.display = this.nowPlayingViewStyles.sourceSearch;
       if (this.elements.queueCardSection) this.elements.queueCardSection.style.display = this.nowPlayingViewStyles.queue;
       this.nowPlayingViewStyles = null;
     }
@@ -2639,9 +2634,31 @@ export class UIManager {
     this.elements.sourceHubSection?.classList.toggle('has-current-track', hasTrack);
   }
 
-  async loadHomeDiscovery(query = this.homeDiscoveryQuery, { refresh = false } = {}) {
-    if (!query || !this.elements.homeDiscoveryGrid || !this.elements.homeDiscoveryStatus) return [];
-    this.homeDiscoveryQuery = query;
+  async getHomeDiscoveryQuery() {
+    const [favorites, recent] = await Promise.all([
+      this.localLibrary.getFavorites(),
+      this.localLibrary.getRecentHistory(12)
+    ]);
+    const artists = new Map();
+    const addSignal = (track, weight) => {
+      const artist = String(track?.artist || '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, 80);
+      const title = String(track?.name || track?.title || '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, 80);
+      if (!artist || !title || /^(youtube|unknown|various artists|demo|rync synth lab)$/i.test(artist)) return;
+      const signal = artists.get(artist) || { score: 0, title };
+      signal.score += weight;
+      if (weight >= 2) signal.title = title;
+      artists.set(artist, signal);
+    };
+    (favorites || []).slice(0, 12).forEach((track, index) => addSignal(track, 3 / (index + 1)));
+    (recent || []).slice(0, 12).forEach((track, index) => addSignal(track, 2 / (index + 1)));
+    const favorite = [...artists.entries()].sort((a, b) => b[1].score - a[1].score)[0];
+    return favorite
+      ? `songs similar to ${favorite[1].title} by ${favorite[0]}`
+      : 'lagu populer Indonesia official music video';
+  }
+
+  async loadHomeDiscovery(query = '', { refresh = false } = {}) {
+    if (!this.elements.homeDiscoveryGrid || !this.elements.homeDiscoveryStatus) return [];
     this.homeDiscoveryController?.abort();
     const controller = new AbortController();
     this.homeDiscoveryController = controller;
@@ -2654,6 +2671,9 @@ export class UIManager {
     if (refreshButton) refreshButton.disabled = true;
 
     try {
+      if (!query) query = await this.getHomeDiscoveryQuery().catch(() => 'lagu populer Indonesia official music video');
+      if (requestId !== this.homeDiscoverySequence) return [];
+      this.homeDiscoveryQuery = query;
       const results = await this.fetchYoutubeSearch(query, controller.signal, { refresh });
       if (requestId !== this.homeDiscoverySequence) return [];
       this.homeDiscoveryLoaded = true;
@@ -3554,7 +3574,7 @@ export class UIManager {
       };
       const readiness = peer.readiness || 'PREPARING';
       const audioRoute = peerAudioRouteLabel(peer);
-      const statusColor = readiness === 'READY' ? 'var(--spotify-green)' : readiness === 'FAILED' || readiness === 'AUTOPLAY_BLOCKED' ? '#ff5c6c' : '#fbbf24';
+      const statusColor = readiness === 'READY' ? 'var(--rync-accent)' : readiness === 'FAILED' || readiness === 'AUTOPLAY_BLOCKED' ? '#ff5c6c' : '#fbbf24';
       const statusText = `<span style="color:${statusColor};font-weight:600;">${readinessLabels[readiness] || 'Menyiapkan audio…'} • ${audioRoute} • ${roleStr} • ${peer.isHost ? 'Host' : 'Satellite'}</span>`;
 
       div.innerHTML = `
@@ -3563,7 +3583,7 @@ export class UIManager {
             ${peer.isHost ? '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>' : '<rect width="16" height="20" x="4" y="2" rx="2"/><circle cx="12" cy="14" r="4"/>'}
           </svg>
           <div>
-            <div class="device-name">${deviceName} ${isSelf ? '<span style="color:var(--spotify-green);font-size:0.7rem;">(You)</span>' : ''}</div>
+            <div class="device-name">${deviceName} ${isSelf ? '<span style="color:var(--rync-accent);font-size:0.7rem;">(You)</span>' : ''}</div>
             <div class="device-latency-tag">${statusText}</div>
           </div>
         </div>
@@ -3614,11 +3634,11 @@ export class UIManager {
       div.className = 'device-item';
       div.innerHTML = `
         <div class="device-name-group" style="flex: 1; cursor: pointer;">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--spotify-green)" stroke-width="2">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--rync-accent)" stroke-width="2">
             <rect width="16" height="20" x="4" y="2" rx="2"/><circle cx="12" cy="14" r="4"/>
           </svg>
           <div>
-            <div class="device-name">${deviceName} ${isSelf ? '<span style="color:var(--spotify-green);font-size:0.7rem;">(You)</span>' : ''}</div>
+            <div class="device-name">${deviceName} ${isSelf ? '<span style="color:var(--rync-accent);font-size:0.7rem;">(You)</span>' : ''}</div>
             <div class="device-latency-tag">Channel: ${role} • ${audioRoute}</div>
           </div>
         </div>

@@ -37,6 +37,13 @@ describe('Rync page structure', () => {
     expect(dashboard).toContain('id="homeOpenLibraryBtn"');
   });
 
+  it('keeps Home welcome compact so music discovery remains the main event', () => {
+    const cssPath = fileURLToPath(new URL('../public/css/style.css', import.meta.url));
+    const css = readFileSync(cssPath, 'utf8');
+    expect(css).toContain('min-height: 220px; align-content: center; justify-items: start; gap: 12px; padding: clamp(22px, 3vw, 34px);');
+    expect(css).toContain('font-size: clamp(2rem, 4vw, 3rem);');
+  });
+
   it('puts YouTube discovery on Home for new users without playback history', () => {
     const htmlPath = fileURLToPath(new URL('../public/index.html', import.meta.url));
     const html = readFileSync(htmlPath, 'utf8');
@@ -45,7 +52,40 @@ describe('Rync page structure', () => {
     expect(dashboard).toContain('id="homeDiscoveryGrid"');
     expect(dashboard).toContain('id="homeDiscoveryStatus"');
     expect(dashboard).toContain('id="homeDiscoveryRefreshBtn"');
-    expect(dashboard.match(/data-home-query=/g)).toHaveLength(4);
+    expect(dashboard.match(/data-home-query=/g)).toHaveLength(8);
+    expect(dashboard).toContain('data-home-query="for-you"');
+    expect(dashboard).toContain('data-home-query="rock hits official music video"');
+  });
+
+  it('personalizes the Home query from favorites and recent listening', async () => {
+    const element = () => ({
+      children: [], className: '', textContent: '', disabled: false,
+      classList: { add() {} },
+      setAttribute(name, value) { this[name] = value; },
+      addEventListener(name, handler) { this[`on${name}`] = handler; },
+      replaceChildren() { this.children = []; },
+      appendChild(child) { this.children.push(child); }
+    });
+    vi.stubGlobal('document', { createElement: () => element() });
+    const ui = new UIManager({});
+    ui.elements = {
+      homeDiscoveryGrid: element(),
+      homeDiscoveryStatus: element(),
+      homeDiscoveryRefreshBtn: element()
+    };
+    ui.localLibrary.getFavorites = vi.fn().mockResolvedValue([
+      { name: 'Magnetic', artist: 'ILLIT' }
+    ]);
+    ui.localLibrary.getRecentHistory = vi.fn().mockResolvedValue([
+      { name: 'Magnetic', artist: 'ILLIT' }
+    ]);
+    ui.fetchYoutubeSearch = vi.fn().mockResolvedValue([]);
+
+    await ui.loadHomeDiscovery();
+
+    expect(ui.fetchYoutubeSearch).toHaveBeenCalledWith(
+      'songs similar to Magnetic by ILLIT', expect.any(AbortSignal), { refresh: false }
+    );
   });
 
   it('explains the server key requirement without sending users to Search', async () => {
@@ -78,11 +118,13 @@ describe('Rync page structure', () => {
   it('keeps file upload in Room tools and out of Search source tabs', () => {
     const htmlPath = fileURLToPath(new URL('../public/index.html', import.meta.url));
     const html = readFileSync(htmlPath, 'utf8');
-    const searchSources = html.slice(html.indexOf('id="sourceSearchSection"'), html.indexOf('id="activeRoomSection"'));
+    const searchSources = html.slice(html.indexOf('id="searchSection"'), html.indexOf('id="roomHeroSection"'));
     const roomTools = html.slice(html.indexOf('id="roomHeroSection"'), html.indexOf('id="activeRoomSection"'));
 
     expect(searchSources).not.toContain('id="tabBtnFile"');
     expect(searchSources).not.toContain('id="audioDropzone"');
+    expect(searchSources).toContain('id="ytUrlInput"');
+    expect(searchSources).toContain('id="sourceSearchHeading"');
     expect(roomTools).toContain('id="audioDropzone"');
     expect(html).toContain('id="navRoomBtn"');
   });
@@ -97,11 +139,24 @@ describe('Rync page structure', () => {
     expect(compactHeader).toContain('.status-pill { width: 32px;');
   });
 
-  it('keeps Now Playing chrome out of the Search screen on phones', () => {
+  it('keeps mobile navigation readable and Home actions comfortable to tap', () => {
     const cssPath = fileURLToPath(new URL('../public/css/style.css', import.meta.url));
     const css = readFileSync(cssPath, 'utf8');
-    expect(css).toMatch(/#activeRoomSection\.search-mode \.now-playing-toolbar\s*\{[^}]*display:\s*none/);
-    expect(css).toMatch(/body\.now-playing-open \.now-playing-toolbar\s*\{/);
+    expect(css).toMatch(/\.primary-nav-item\.active\s*\{[^}]*color:\s*var\(--text-base\)/);
+    expect(css).toMatch(/\.home-discovery-filter\s*\{[^}]*min-height:\s*44px/);
+    expect(css).toMatch(/\.home-discovery-add\s*\{[^}]*min-height:\s*44px/);
+    expect(css).toMatch(/@media \(min-width: 761px\) and \(max-width: 1050px\)[\s\S]*?\.home-discovery-grid\s*\{[^}]*repeat\(3, minmax\(0, 1fr\)\)/);
+  });
+
+  it('keeps Search as a standalone view outside the player and room containers', () => {
+    const htmlPath = fileURLToPath(new URL('../public/index.html', import.meta.url));
+    const html = readFileSync(htmlPath, 'utf8');
+    const searchView = html.slice(html.indexOf('id="searchSection"'), html.indexOf('id="roomHeroSection"'));
+    const css = readFileSync(fileURLToPath(new URL('../public/css/style.css', import.meta.url)), 'utf8');
+    expect(searchView).toContain('id="sourceHubSection"');
+    expect(searchView).not.toContain('id="activeRoomSection"');
+    expect(searchView).not.toContain('id="nowPlayingCard"');
+    expect(css).toMatch(/#activeRoomSection,[\s\S]*?#searchSection,[\s\S]*?#librarySection,[\s\S]*?#roomHeroSection\s*\{/);
   });
 
   it('constrains the room code form to its action tile', () => {
@@ -128,6 +183,9 @@ describe('Rync page structure', () => {
     const cssPath = fileURLToPath(new URL('../public/css/style.css', import.meta.url));
     const html = readFileSync(htmlPath, 'utf8');
     const css = readFileSync(cssPath, 'utf8');
+    const visualizer = readFileSync(fileURLToPath(new URL('../public/js/ui/Visualizer.js', import.meta.url)), 'utf8');
+    const uiManager = readFileSync(fileURLToPath(new URL('../public/js/ui/UIManager.js', import.meta.url)), 'utf8');
+    const qrGenerator = readFileSync(fileURLToPath(new URL('../public/js/ui/QRCodeGenerator.js', import.meta.url)), 'utf8');
 
     expect(html).toContain('id="themeToggle"');
     expect(html).toContain('aria-label="Aktifkan tema terang"');
@@ -135,6 +193,18 @@ describe('Rync page structure', () => {
     expect(css).toContain('var(--surface-nav)');
     expect(css).toContain('--surface-card:');
     expect(css).toContain('--surface-raised:');
+    expect(css).toContain('--rync-rock-blue: #9eb1cd');
+    expect(css).toContain('--rync-venice-blue: #055989');
+    expect(css).toContain('--rync-accent: var(--rync-venice-blue)');
+    expect(css).not.toContain('--spotify-green');
+    expect(css).toMatch(/:root\[data-theme="light"\][\s\S]*?--spotify-black:\s*#ffffff/i);
+    expect(css).not.toMatch(/#d8ff45|#1ed760|#607900|#0c132b/i);
+    expect(html).not.toMatch(/#d8ff45|#1ed760|#607900/i);
+    expect(visualizer).not.toMatch(/#d8ff45|#1ed760|#607900/i);
+    expect(visualizer).not.toContain('#a9c63b');
+    expect(visualizer).toContain("color('--rync-accent', '#055989')");
+    expect(uiManager).not.toMatch(/#d8ff45|#1ed760|#607900/i);
+    expect(qrGenerator).not.toMatch(/d8ff45|1ed760|607900/i);
     expect(css).toContain('background: var(--surface-card);');
     expect(css).not.toContain('background: linear-gradient(155deg, #191d15, #12150f 72%);');
     expect(css).toMatch(/\.btn-spotify-primary\s*\{[^}]*color:\s*var\(--text-on-accent\)/);
@@ -148,7 +218,7 @@ describe('Rync page structure', () => {
         .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
       return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
     };
-    const [textLum, accentLum] = [luminance(token('--text-on-accent')), luminance(token('--spotify-green'))]
+    const [textLum, accentLum] = [luminance(token('--text-on-accent')), luminance(token('--rync-venice-blue'))]
       .sort((a, b) => b - a);
     expect((textLum + 0.05) / (accentLum + 0.05)).toBeGreaterThanOrEqual(4.5);
   });
@@ -212,7 +282,7 @@ describe('YouTube search queue UI', () => {
       createRoomBtn: { addEventListener: (_event, handler) => { ui.createRoomHandler = handler; } },
       roomCodeDisplay: null, userRoleBadge: null, queueListContainer: null, activeRoomSection: null,
       navRoomBtn: null, navHomeBtn: null, navSearchBtn: null, navLibraryBtn: null, miniPlayerBar: null,
-      roomHeroSection: null, sourceHubSection: null, sourceSearchSection: null, librarySection: null, audioTuningSection: null, audioPlayerSheet: null,
+      roomHeroSection: null, sourceHubSection: null, librarySection: null, audioTuningSection: null, audioPlayerSheet: null,
       sharePlayerRoomBtn: shareButton
     };
     vi.stubGlobal('window', { location: { origin: 'https://rync.example' }, addEventListener: vi.fn() });
@@ -247,7 +317,7 @@ describe('YouTube search queue UI', () => {
       createRoomBtn: { addEventListener: (_event, handler) => { ui.createHandler = handler; } },
       roomCodeDisplay: null, userRoleBadge: null, queueListContainer: null, activeRoomSection: null,
       navRoomBtn: null, navHomeBtn: null, navSearchBtn: null, navLibraryBtn: null, miniPlayerBar: null,
-      roomHeroSection: null, sourceHubSection: null, sourceSearchSection: null, librarySection: null, audioTuningSection: null
+      roomHeroSection: null, sourceHubSection: null, librarySection: null, audioTuningSection: null
     };
     vi.stubGlobal('window', { addEventListener: vi.fn(), location: { origin: 'https://rync.example' } });
     ui.bindEvents();
@@ -269,7 +339,7 @@ describe('YouTube search queue UI', () => {
       sharePlayerRoomBtn: { addEventListener: (_event, handler) => { ui.shareHandler = handler; } },
       roomCodeDisplay: null, userRoleBadge: null, queueListContainer: null, activeRoomSection: null,
       navRoomBtn: null, navHomeBtn: null, navSearchBtn: null, navLibraryBtn: null, miniPlayerBar: null,
-      roomHeroSection: null, sourceHubSection: null, sourceSearchSection: null, librarySection: null, audioTuningSection: null
+      roomHeroSection: null, sourceHubSection: null, librarySection: null, audioTuningSection: null
     };
     vi.stubGlobal('window', { location: { origin: 'https://rync.example' }, addEventListener: vi.fn() });
     vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
@@ -2159,23 +2229,27 @@ describe('YouTube search queue UI', () => {
     expect(ui.elements.navRoomBtn.hidden).toBe(false);
   });
 
-  it('shows a music dashboard on Home and reserves Search for source discovery', () => {
-    const node = () => ({ hidden: false, style: {}, attributes: {}, classList: { toggle() {} }, setAttribute(name, value) { this.attributes[name] = value; }, removeAttribute(name) { delete this.attributes[name]; } });
+  it('routes Search to source discovery and hides room/player chrome', () => {
+    const node = () => {
+      const classes = new Set();
+      return { hidden: false, style: {}, attributes: {}, classList: { toggle(name, enabled) { enabled ? classes.add(name) : classes.delete(name); }, contains(name) { return classes.has(name); } }, setAttribute(name, value) { this.attributes[name] = value; }, removeAttribute(name) { delete this.attributes[name]; } };
+    };
     const ui = new UIManager({ audioEngine: {}, socketClient: {} });
     ui.elements = {
       homeDashboard: node(),
+      searchSection: node(),
       activeRoomSection: node(), roomHeroSection: node(), librarySection: node(),
       homeEmptyState: node(),
-      sourceHubSection: node(), sourceSearchSection: node(), queueCardSection: node(),
+      sourceHubSection: node(), queueCardSection: node(),
       navHomeBtn: node(), navSearchBtn: node(), navLibraryBtn: node(), navRoomBtn: node()
     };
 
     ui.setView('home');
     expect(ui.elements.homeDashboard.hidden).toBe(false);
     expect(ui.elements.activeRoomSection.style.display).toBe('none');
+    expect(ui.elements.searchSection.hidden).toBe(true);
     expect(ui.elements.homeEmptyState.hidden).toBe(false);
     expect(ui.elements.sourceHubSection.style.display).toBe('');
-    expect(ui.elements.sourceSearchSection.style.display).toBe('none');
 
     ui.currentTrack = { name: 'Song' };
     ui.setView('home');
@@ -2183,10 +2257,15 @@ describe('YouTube search queue UI', () => {
 
     ui.setView('search');
     expect(ui.elements.homeDashboard.hidden).toBe(true);
-    expect(ui.elements.activeRoomSection.style.display).toBe('flex');
-    expect(ui.elements.sourceHubSection.style.display).toBe('none');
-    expect(ui.elements.sourceSearchSection.style.display).toBe('');
-    expect(ui.elements.queueCardSection.style.display).toBe('none');
+    expect(ui.elements.activeRoomSection.style.display).toBe('none');
+    expect(ui.elements.searchSection.hidden).toBe(false);
+    expect(ui.elements.sourceHubSection.style.display).toBe('');
+    expect(ui.elements.navSearchBtn.classList.contains('active')).toBe(true);
+
+    const html = readFileSync(fileURLToPath(new URL('../public/index.html', import.meta.url)), 'utf8');
+    const searchSection = html.slice(html.indexOf('id="searchSection"'), html.indexOf('id="roomHeroSection"'));
+    expect(searchSection).toContain('id="sourceHubSection"');
+    expect(html).toContain('id="ytUrlInput"');
   });
 
   it('shows and clears the host-disconnected room notice', () => {
@@ -2320,7 +2399,7 @@ describe('YouTube search queue UI', () => {
     ui.currentTrack = { name: 'Track A' };
     ui.elements = {
       activeRoomSection: node(), homeDashboard: node(), roomHeroSection: node(), librarySection: node(),
-      sourceHubSection: node(), sourceSearchSection: node(), queueCardSection: node(), miniPlayerBar: node(), miniPlayerOpenBtn: node(),
+      sourceHubSection: node(), queueCardSection: node(), miniPlayerBar: node(), miniPlayerOpenBtn: node(),
       navHomeBtn: node(), navSearchBtn: node(), navLibraryBtn: node(), navRoomBtn: node(), nowPlayingCloseBtn: node()
     };
 
